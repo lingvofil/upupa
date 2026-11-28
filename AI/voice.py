@@ -14,6 +14,7 @@ from core.settings import TEXT_GENERATION_MODEL_LIGHT
 from core.state import chat_settings
 from infrastructure.ai.clients import gemini_client, gigachat_model, groq_ai, model
 from infrastructure.ai.gemini import GeminiModel
+from prompts.ai_prompts import DIRECT_REPLY_INSTRUCTION
 from services.distortion import apply_ffmpeg_audio_distortion
 from services.speech import SpeechSynthesisError, synthesize_speech
 
@@ -35,6 +36,7 @@ async def generate_text_response_for_voice(chat_id: str, user_query: str) -> str
         f"Это голосовой ответ в чате. Твоя задача — ответить пользователю '{prompt_name}' голосом.\n"
         f"Отвечай коротко, емко, не используй сложные списки и markdown разметку.\n"
         f"Вопрос пользователя: {user_query}\n"
+        f"{DIRECT_REPLY_INSTRUCTION}\n"
         f"{prompt_name}:"
     )
 
