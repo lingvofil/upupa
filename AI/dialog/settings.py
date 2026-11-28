@@ -3,6 +3,11 @@
 from core.prompt_context import get_prompt_context
 from core.state import chat_settings
 from prompts import CUSTOM_PROMPT_PERSONALITY_MARKER, CUSTOM_PROMPT_TEMPLATE, PROMPTS_DICT
+from prompts.ai_prompts import DIRECT_REPLY_INSTRUCTION
+
+
+# These built-in personas previously saved a copy with the expert introduction.
+_REFRESHED_STANDARD_PERSONAS = {"умник", "пацанчик"}
 
 
 def build_custom_prompt(personality: str) -> str:
@@ -47,8 +52,11 @@ def get_current_chat_prompt(chat_id: str) -> tuple[str, str]:
     settings = chat_settings.get(chat_id, {})
     prompt_text = settings.get("prompt", PROMPTS_DICT.get("летописец", ""))
     prompt_name = settings.get("prompt_name", "летописец")
-    if settings.get("prompt_type") == "custom":
+    prompt_type = settings.get("prompt_type", "standard")
+    if prompt_type == "custom":
         prompt_text = _refresh_custom_prompt(prompt_text)
+    elif prompt_type == "standard" and prompt_name in _REFRESHED_STANDARD_PERSONAS:
+        prompt_text = PROMPTS_DICT[prompt_name]
     return prompt_text, prompt_name
 
 
@@ -76,7 +84,7 @@ def build_prompt_with_current_chat_prompt(
         f"Текущий промпт задаёт персонажа и стиль, а задача ниже задаёт функциональный контракт ответа. "
         f"Если они конфликтуют, требования задачи к общей длине ответа, количеству абзацев/строк, "
         f"формату и разметке имеют приоритет над ограничениями текущего промпта. "
-        f"Не превращай ответ в обычный диалог и не объясняй эти инструкции. "
+        f"Не превращай ответ в обычный диалог. {DIRECT_REPLY_INSTRUCTION} "
         f"Ответ должен быть непустым текстом на русском языке."
         f"{context_block}\n\n"
         f"Задача:\n{task_prompt}"

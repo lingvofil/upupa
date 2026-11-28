@@ -25,6 +25,7 @@ from core.telegram_message_text import telegram_message_text, telegram_quote_tex
 from core.upupa_utils import normalize_upupa_command
 from features.chat_settings import save_chat_settings
 from prompts import DIALOG_TRIGGER_KEYWORDS
+from prompts.ai_prompts import DIRECT_REPLY_INSTRUCTION
 from services.web_context import get_web_context, needs_web_search
 
 from AI.response_sanitizer import strip_confidence_percentages
@@ -647,6 +648,7 @@ async def handle_bot_conversation(
         f"{reply_context_block}"
         f"Это текущий диалог в групповом чате. Твоя задача — органично его продолжить от лица '{prompt_name}'.\n"
         f"Вот история диалога:\n{chat_history_formatted}\n"
+        f"{DIRECT_REPLY_INSTRUCTION}\n"
         f"{length_directive}"
         f"{prompt_name}:"
     )

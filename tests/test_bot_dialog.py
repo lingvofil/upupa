@@ -198,6 +198,7 @@ def test_reply_to_analysis_result_is_added_as_immediate_context():
     assert "Непосредственный контекст реплая" in captured["prompt"]
     assert "старый красный автомобиль у моря" in captured["prompt"]
     assert "главным локальным контекстом" in captured["prompt"]
+    assert "Избегай незапрошенной самопрезентации" in captured["prompt"]
 
 
 def test_participant_semantic_query_includes_reply_context(monkeypatch):
@@ -534,6 +535,8 @@ def test_serious_mode_command_uses_pleading_simple_response(monkeypatch):
     assert captured["chat_id"] == "12345"
     assert captured["chat_action"] == ("12345", "typing")
     assert "Вопрос: почему небо синее" in captured["prompt"]
+    assert "Избегай незапрошенной самопрезентации" in captured["prompt"]
+    assert "world-famous" not in captured["prompt"]
     assert replies == ["serious answer"]
     assert serious_mode.serious_mode_messages[777]["history"] == [
         {"role": "user", "content": "почему небо синее"},
@@ -592,6 +595,8 @@ def test_serious_mode_reply_keeps_pleading_queue(monkeypatch):
     assert handled is True
     assert captured["chat_id"] == "12345"
     assert "Пользователь: а подробнее?" in captured["prompt"]
+    assert "Избегай незапрошенной самопрезентации" in captured["prompt"]
+    assert "world-famous" not in captured["prompt"]
     assert replies == ["continued answer"]
     assert serious_mode.serious_mode_messages[701]["history"][-1] == {
         "role": "assistant",

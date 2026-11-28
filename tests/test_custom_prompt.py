@@ -38,9 +38,25 @@ def test_template_has_no_motivational_cliches(cliche):
     assert cliche.casefold() not in CUSTOM_PROMPT_TEMPLATE.casefold()
 
 
-@pytest.mark.parametrize("cliche", ("$1,000,000", "tip ", "career"))
-def test_patsanchik_persona_has_no_tip_and_career_lines(cliche):
-    assert cliche not in PROMPTS_DICT["пацанчик"]
+@pytest.mark.parametrize("prompt_name", ["умник", "пацанчик"])
+@pytest.mark.parametrize("cliche", CLICHES + ("<example>", "<self_reflection>"))
+def test_expert_personas_have_no_motivational_cliches(prompt_name, cliche):
+    assert cliche.casefold() not in PROMPTS_DICT[prompt_name].casefold()
+
+
+@pytest.mark.parametrize("prompt_name", ["умник", "пацанчик"])
+@pytest.mark.parametrize("prompt_type", ["standard", None])
+def test_saved_standard_prompt_uses_current_persona(monkeypatch, prompt_name, prompt_type):
+    stored = {"prompt": "Introduce yourself as a world-famous expert.", "prompt_name": prompt_name}
+    if prompt_type is not None:
+        stored["prompt_type"] = prompt_type
+    monkeypatch.setitem(chat_settings, CHAT_ID, stored)
+
+    assert get_current_chat_prompt(CHAT_ID) == (PROMPTS_DICT[prompt_name], prompt_name)
+
+    prompt = build_prompt_with_current_chat_prompt(CHAT_ID, "Сделай сводку.")
+    assert "world-famous" not in prompt
+    assert "Избегай незапрошенной самопрезентации" in prompt
 
 
 def test_template_keeps_persona_last_and_chat_rules():
@@ -96,10 +112,11 @@ def test_persona_quoting_the_marker_survives_rebuild(monkeypatch):
 @pytest.mark.parametrize("prompt_type", ["standard", "generated", "user_style"])
 def test_other_prompt_types_are_left_as_is(monkeypatch, prompt_type):
     stored = "Твоя основная личность: бабка у подъезда"
+    prompt_name = "бабка" if prompt_type == "standard" else "умник"
     monkeypatch.setitem(
         chat_settings,
         CHAT_ID,
-        {"prompt": stored, "prompt_name": "бабка", "prompt_type": prompt_type},
+        {"prompt": stored, "prompt_name": prompt_name, "prompt_type": prompt_type},
     )
 
     assert get_current_chat_prompt(CHAT_ID)[0] == stored
