@@ -168,7 +168,7 @@ def test_reaction_stage_is_idempotent_by_message_id(monkeypatch):
     assert calls == ["save", "participant-cache", "stats", "chat"]
 
 
-def test_general_dialog_stage_handles_consecutive_textual_bot_replies(monkeypatch):
+def test_general_dialog_stage_handles_bot_text_without_mention_or_reply(monkeypatch):
     from features import dialog_pipeline as pipeline
 
     monkeypatch.setitem(pipeline.chat_settings, "77", {
@@ -209,13 +209,24 @@ def test_general_dialog_stage_handles_consecutive_textual_bot_replies(monkeypatc
         message.rich_message = {"blocks": [{"type": "paragraph", "text": "Ответ другого бота"}]}
         message.reply_to_message = None
         await pipeline.process_general_dialog_message(message)
-        assert replies == []
+        assert replies == ["generated"]
+
+        plain, _, plain_replies = _message(message_id=105, text="Продолжим разговор", sender_is_bot=True)
+        await pipeline.process_general_dialog_message(plain)
+        assert plain_replies == ["generated"]
+
+        plain.sender_chat = SimpleNamespace(id=-10077)
+        await pipeline.process_general_dialog_message(plain)
+        plain.sender_chat = None
+        plain.from_user.id = 999
+        await pipeline.process_general_dialog_message(plain)
+        assert plain_replies == ["generated"]
 
         message.reply_to_message = replied
         for message_id in (101, 102, 103):
             message.message_id = message_id
             await pipeline.process_general_dialog_message(message)
-        assert replies == ["generated", "generated", "generated"]
+        assert replies == ["generated"] * 4
 
     asyncio.run(exchange())
     assert captured["user_first_name"] == "Детектор"
