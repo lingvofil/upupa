@@ -199,6 +199,7 @@ async def process_general_dialog_message(message: Message) -> None:
 
     is_direct_appeal = False
     is_private_chat = message.chat.type == "private"
+    is_bot_message = sender.is_bot and not getattr(message, "sender_chat", None)
     replied_user = getattr(message.reply_to_message, "from_user", None)
     is_reply_to_bot = replied_user is not None and replied_user.id == bot.id
 
@@ -227,7 +228,7 @@ async def process_general_dialog_message(message: Message) -> None:
                     is_direct_appeal = True
                     break
 
-    should_reply = is_private_chat or is_reply_to_bot or is_direct_appeal
+    should_reply = is_private_chat or is_reply_to_bot or is_direct_appeal or is_bot_message
     if should_reply and current_settings.get("dialog_enabled", True):
         if sender.is_bot and (sender.id == bot.id or not telegram_message_text(message)):
             return
