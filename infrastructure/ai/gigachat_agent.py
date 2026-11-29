@@ -42,9 +42,11 @@ class PlanResponse:
     finish_reason: str | None = None
 
 
-def build_payload(model: str, messages: list[dict], tools: list[dict]) -> tuple[str, dict]:
+def build_payload(model: str, messages: list[dict], tools: list[dict], force_function: str | None = None) -> tuple[str, dict]:
     """V1 for GigaChat 2; V2 for Ultra, with native parallel calls."""
     if model == ULTRA:
+        if force_function is not None:
+            raise ValueError("Forced function selection uses REST V1")
         return "/v2/chat/completions", {
             "model": model,
             "messages": messages,
@@ -54,7 +56,7 @@ def build_payload(model: str, messages: list[dict], tools: list[dict]) -> tuple[
         }
     return "/v1/chat/completions", {
         "model": model, "messages": messages, "functions": tools,
-        "function_call": "auto", "temperature": 0.1, "max_tokens": 512,
+        "function_call": {"name": force_function} if force_function else "auto", "temperature": 0.1, "max_tokens": 768,
     }
 
 
@@ -150,9 +152,9 @@ def _access_token() -> str:
     return _token
 
 
-def _request(model: str, messages: list[dict], tools: list[dict]) -> PlanResponse:
+def _request(model: str, messages: list[dict], tools: list[dict], force_function: str | None = None) -> PlanResponse:
     global _token_until
-    path, payload = build_payload(model, messages, tools)
+    path, payload = build_payload(model, messages, tools, force_function)
     for attempt in range(2):
         response = requests.post(
             API_URL + path, json=payload,
@@ -167,9 +169,9 @@ def _request(model: str, messages: list[dict], tools: list[dict]) -> PlanRespons
     raise RuntimeError("GigaChat authorization failed")
 
 
-def request_plan(model: str, messages: list[dict], tools: list[dict]) -> PlanResponse:
+def request_plan(model: str, messages: list[dict], tools: list[dict], force_function: str | None = None) -> PlanResponse:
     # Same process-wide governor as dialogue/media, also records token usage.
     return run_ai_provider_call(
-        "gigachat.agent.plan", _request, model, messages, tools,
+        "gigachat.agent.plan", _request, model, messages, tools, force_function,
         requested_model=model, timeout_seconds=65, queue_timeout_seconds=20,
     )
