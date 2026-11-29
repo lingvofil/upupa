@@ -178,14 +178,87 @@ def test_dialogue_requires_semantic_decision(monkeypatch):
     message.reply.assert_not_awaited()
 
 
-def test_no_call_is_not_persona_fallback(monkeypatch):
+@pytest.mark.parametrize("text,tool,arg", [
+    ("Привет, как дела?", "respond_in_dialogue", ""),
+    ("Хочу рисунок", "generate_image", "жаба"),
+    ("Сделай комикс по чату", "generate_chat_comic", ""),
+    ("Не надо рисовать", "respond_in_dialogue", ""),
+])
+def test_no_call_recovers_semantic_decision(monkeypatch, text, tool, arg):
     from unittest.mock import AsyncMock
     message = _message()
-    plan = decode_response(LITE, {"choices": [{"finish_reason": "stop", "message": {"content": "Я не художник"}}]})
-    monkeypatch.setattr(agent_core, "_plan", AsyncMock(return_value=plan))
-    result = asyncio.run(agent_core._execute(message, "Хочу рисунок", agent_tools.available_tools(True)))
+    plan = decode_response(LITE, {"choices": [{"finish_reason": "stop", "message": {"content": "text only"}}]})
+    planner = AsyncMock(side_effect=[plan, _v1_call("choose_action", {"tool": tool, "argument": arg})])
+    execute = AsyncMock()
+    monkeypatch.setattr(agent_core, "_plan", planner)
+    monkeypatch.setattr(agent_core, "execute_direct", execute)
+    result = asyncio.run(agent_core._execute(message, text, agent_tools.available_tools(True)))
+    assert planner.await_count == 2
+    assert planner.call_args.kwargs["force_function"] == "choose_action"
+    if tool == "respond_in_dialogue":
+        assert not result.delivered
+        execute.assert_not_awaited()
+    else:
+        assert result.delivered
+        args = {"prompt": arg} if arg else {}
+        execute.assert_awaited_once_with(tool, args, message)
+    message.reply.assert_not_awaited()
+
+
+def test_recovery_failure_is_not_user_error(monkeypatch):
+    from unittest.mock import AsyncMock
+    message = _message()
+    plan = decode_response(LITE, {"choices": [{"finish_reason": "stop", "message": {"content": "text only"}}]})
+    planner = AsyncMock(return_value=plan)
+    monkeypatch.setattr(agent_core, "_plan", planner)
+    assert asyncio.run(agent_core._execute(message, "рисунок", agent_tools.available_tools(True))).delivered
+    assert planner.await_count == 2
+    assert "уточнить" not in message.reply.call_args.args[0]
+
+
+def test_filtered_response_never_recovered(monkeypatch):
+    from unittest.mock import AsyncMock
+    message = _message()
+    plan = decode_response(LITE, {"choices": [{"finish_reason": "blacklist", "message": {"content": ""}}]})
+    planner = AsyncMock(return_value=plan)
+    monkeypatch.setattr(agent_core, "_plan", planner)
+    assert asyncio.run(agent_core._execute(message, "рисунок", agent_tools.available_tools(True))).delivered
+    planner.assert_awaited_once()
+
+
+def test_forced_semantic_classifier_wire_contract():
+    schema = agent_core._route_schema({t.name: t for t in agent_tools.available_tools(False)})
+    path, payload = build_payload(LITE, initial_messages(LITE, "system", "test"), [schema], "choose_action")
+    assert path == "/v1/chat/completions"
+    assert payload["function_call"] == {"name": "choose_action"}
+    assert "generate_image" in schema["parameters"]["properties"]["tool"]["enum"]
+    assert "generate_chat_comic" not in schema["parameters"]["properties"]["tool"]["enum"]
+    assert "escalate_planning" not in schema["parameters"]["properties"]["tool"]["enum"]
+
+
+def test_recovered_read_does_not_send_synthetic_receipt(monkeypatch):
+    from unittest.mock import AsyncMock
+    message = _message()
+    plan = decode_response(LITE, {"choices": [{"finish_reason": "stop", "message": {"content": "text"}}]})
+    planner = AsyncMock(side_effect=[plan, _v1_call("choose_action", {"tool": "get_weather", "argument": "Москва"})])
+    monkeypatch.setattr(agent_core, "_plan", planner)
+    monkeypatch.setattr(agent_core, "execute_read", AsyncMock(return_value="actual weather"))
+    result = asyncio.run(agent_core._execute(message, "погода", agent_tools.available_tools(True)))
+    assert "actual weather" in result.context
+    assert planner.await_count == 2
+
+
+def test_recovery_cannot_invoke_disabled_tool(monkeypatch):
+    from unittest.mock import AsyncMock
+    message = _message()
+    plan = decode_response(LITE, {"choices": [{"finish_reason": "stop", "message": {"content": "text"}}]})
+    planner = AsyncMock(side_effect=[plan, _v1_call("choose_action", {"tool": "generate_image", "argument": "жаба"})])
+    execute = AsyncMock()
+    monkeypatch.setattr(agent_core, "_plan", planner)
+    monkeypatch.setattr(agent_core, "execute_direct", execute)
+    result = asyncio.run(agent_core._execute(message, "рисунок", agent_tools.available_tools(True, media=False)))
     assert result.delivered
-    message.reply.assert_awaited_once()
+    execute.assert_not_awaited()
 
 
 def test_unavailable_tool_cannot_execute(monkeypatch):
