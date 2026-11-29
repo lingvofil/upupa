@@ -228,6 +228,7 @@ def _provider_from_operation(operation: str) -> str:
         "groq_ai": "groq",
         "gigachat_model": "gigachat",
         "gigachat": "gigachat",
+        "gigachat-image": "gigachat",
         "openrouter_ai": "openrouter",
         "siliconflow_ai": "siliconflow",
     }.get(prefix, prefix)
@@ -599,6 +600,7 @@ class AIExecutionGovernor:
         self._global_slots = SlotPool(max_concurrency)
         self._background_slots = SlotPool(background_max_concurrency)
         self._media_slots = SlotPool(media_max_concurrency)
+        self._gigachat_slots = SlotPool(1)  # shared Freemium provider limit across text/media
         self._executor_lock = threading.Lock()
         self._executors: dict[AIPool, ThreadPoolExecutor] = {}
 
@@ -734,11 +736,12 @@ class AIExecutionGovernor:
         )
 
     def _slot_gates(self, plan: _CallPlan) -> tuple[tuple[SlotPool, str], ...]:
+        shared = ((self._gigachat_slots, "gigachat"),) if _provider_from_operation(plan.operation) == "gigachat" else ()
         if plan.pool == "media":
-            return ((self._media_slots, "media"),)
+            return shared + ((self._media_slots, "media"),)
         if plan.lane == "background":
-            return ((self._background_slots, "background"), (self._global_slots, "provider"))
-        return ((self._global_slots, "provider"),)
+            return ((self._background_slots, "background"),) + shared + ((self._global_slots, "provider"),)
+        return shared + ((self._global_slots, "provider"),)
 
     @staticmethod
     def _release_slots(acquired: list[SlotPool]) -> None:

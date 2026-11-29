@@ -54,7 +54,11 @@ def test_download_contract(monkeypatch):
     monkeypatch.setattr(gigachat_3d, "_token", lambda: "test")
     def post(url, **kwargs):
         assert kwargs["json"]["functions"] == [{"name": "text2model3d"}]
-        assert kwargs["json"]["model"] == gigachat_3d.MODEL
+        assert kwargs["json"]["model"] == "GigaChat-2"
+        assert kwargs["json"]["function_call"] == "auto"
+        assert kwargs["json"]["messages"] == [
+            {"role": "user", "content": "Сгенерируй 3D-модель шара"}
+        ]
         return Response()
     def get(url, **kwargs):
         assert url.endswith(f"/files/{uid}/content")
@@ -63,7 +67,7 @@ def test_download_contract(monkeypatch):
         return Response()
     monkeypatch.setattr(gigachat_3d.requests, "post", post)
     monkeypatch.setattr(gigachat_3d.requests, "get", get)
-    result = gigachat_3d._generate_sync("шар")
+    result = gigachat_3d._generate_sync("шара")
     assert result.data == data
     assert result.usage["total_tokens"] == 10
 
@@ -92,3 +96,31 @@ def test_http_error_without_response_body():
     with pytest.raises(gigachat_3d.Model3DError, match="download: HTTP 403"):
         with gigachat_3d._stage("download"):
             raise gigachat_3d.requests.exceptions.HTTPError("private response", response=response)
+
+
+def test_confirmed_live_response_shape():
+    response = {
+        "choices": [{
+            "message": {
+                "content": '<div data-model-id="a1a08c45-7527-441b-819d-000f070d470a" fuse="true"/>Модель сферы успешно создана!',
+                "role": "assistant",
+                "functions_state_id": "01a228a9-df2d-7b68-b8d7-3ff3632cff44",
+            },
+            "index": 0,
+            "finish_reason": "stop",
+        }],
+        "model": "GigaChat-2:2.0.30.01",
+        "usage": {"prompt_tokens": 848, "completion_tokens": 50, "total_tokens": 898},
+    }
+    assert gigachat_3d.parse_model_id(response) == "a1a08c45-7527-441b-819d-000f070d470a"
+
+
+def test_text_reply_diagnostics_without_private_text():
+    response = {"choices": [{"finish_reason": "stop", "message": {
+        "content": "private text", "role": "assistant"
+    }}]}
+    with pytest.raises(gigachat_3d.Model3DError, match="finish_reason=stop") as info:
+        gigachat_3d.parse_model_id(response)
+    assert "content_chars=12" in str(info.value)
+    assert "function_call=False" in str(info.value)
+    assert "private text" not in str(info.value)

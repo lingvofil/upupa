@@ -514,6 +514,79 @@ def _confirm_markup(action: str, world_id: int) -> types.InlineKeyboardMarkup:
     return builder.as_markup()
 
 
+# ---------------------------------------------------------------- agent confirmation
+
+async def prepare_agent_diplomacy(message: types.Message, action: str, target_name: str) -> None:
+    """Only prepare a human-confirmed action; do not mutate diplomatic state."""
+    from features.world import agent_diplomacy as intents
+
+    if action not in intents.ACTIONS or message.from_user is None:
+        return
+    resolved = await require_world(message)
+    if resolved is None:
+        return
+    service, state = resolved
+    if not await is_diplomat(message.chat.id, message.from_user.id):
+        await message.reply("Это дипломатическое решение доступно администраторам и назначенному послу.")
+        return
+    candidates = await _candidates(service, state, action)
+    target = intents.resolve_target(candidates, target_name)
+    if target is None or target.world_id == state.world_id:
+        await message.reply("Не нашёл однозначного подходящего государства. Укажи его точное название или номер.")
+        return
+    relation = await service.get_relation(state.world_id, target.world_id)
+    if action in _DANGEROUS:
+        text = _confirm_text(action, state, target, relation)
+    else:
+        text = f"{intents.ACTIONS[action][0]}: №{target.world_id} — {target.title}?"
+    token = intents.issue(message.chat.id, message.from_user.id, action, target.world_id, state.world_id)
+    builder = InlineKeyboardBuilder()
+    builder.button(text="✅ Подтвердить", callback_data=f"worldagent:{token}:yes")
+    builder.button(text="❌ Отмена", callback_data=f"worldagent:{token}:no")
+    builder.adjust(2)
+    await message.reply(text + "\n\nПодтверждение действует 5 минут.", reply_markup=builder.as_markup(), parse_mode=None)
+
+
+@router.callback_query(F.data.startswith("worldagent:"))
+async def agent_diplomacy_callback(query: types.CallbackQuery):
+    from features.world import agent_diplomacy as intents
+
+    if not query.message or not query.from_user:
+        return
+    parts = (query.data or "").split(":")
+    if len(parts) != 3 or parts[2] not in {"yes", "no"}:
+        await query.answer("Некорректное подтверждение.", show_alert=True)
+        return
+    intent = intents.claim(parts[1], query.message.chat.id, query.from_user.id)
+    if intent is None:
+        await query.answer("Подтверждение истекло, уже использовано или принадлежит другому участнику.", show_alert=True)
+        return
+    try:
+        await query.message.edit_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+    if parts[2] == "no":
+        await answer_quietly(query, "Отменено")
+        return
+    resolved = await callback_state(query)
+    if resolved is None:
+        return
+    service, state = resolved
+    if not await require_diplomat(query):
+        return
+    if state.world_id != intent.source_world_id:
+        await query.answer("Государство изменилось. Повтори запрос.", show_alert=True)
+        return
+    candidates = await _candidates(service, state, intent.action)
+    target = next((s for s in candidates if s.enabled and s.world_id == intent.world_id), None)
+    if target is None:
+        await query.answer("Это действие больше недоступно. Повтори запрос.", show_alert=True)
+        return
+    # Reuse the real callback, existing deliveries, game rules and cooldowns.
+    # A token is consumed before mutation, so double taps cannot repeat it.
+    await _ACTIONS[intent.action](query, service, state, target)
+
+
 # ---------------------------------------------------------------- callbacks
 
 
@@ -948,7 +1021,14 @@ async def _text_action(message: types.Message, prefix: str, action: str, usage: 
         return
     target_id = _parse_target(message.text or "", prefix)
     if target_id is None:
-        await message.reply(f"Формат: {usage}")
+        # Legacy numeric commands retain priority; accept an exact state name
+        # through the same confirmed agent transport instead of guessing an ID.
+        from features.agent_core import enabled
+        target_name = _normalized(message).removeprefix(prefix).strip()
+        if target_name and enabled(message.chat.id):
+            await prepare_agent_diplomacy(message, action, target_name)
+        else:
+            await message.reply(f"Формат: {usage}")
         return
     target = await service.get_state_by_world_id(target_id)
     if target is None or not target.enabled:

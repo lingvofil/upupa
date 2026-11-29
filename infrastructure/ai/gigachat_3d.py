@@ -62,11 +62,25 @@ def _stage(name: str):
 
 def parse_model_id(body: dict) -> str:
     choice = body["choices"][0]
-    if choice.get("finish_reason") in {"blacklist", "length", "error", "content_filter"}:
-        raise Model3DError("Generation was not completed")
-    match = MODEL_ID.search(choice["message"].get("content") or "")
+    reason = choice.get("finish_reason")
+    safe_reason = reason if isinstance(reason, str) and reason in {
+        "stop", "function_call", "blacklist", "length", "error", "content_filter"
+    } else "unknown"
+    if safe_reason in {"blacklist", "length", "error", "content_filter"}:
+        raise Model3DError(f"Generation was not completed (finish_reason={safe_reason})")
+    message = choice["message"]
+    content = message.get("content") or ""
+    if not isinstance(content, str):
+        raise Model3DError("Unexpected message content type")
+    match = MODEL_ID.search(content)
     if not match:
-        raise Model3DError("No model identifier returned")
+        # Never log raw provider text: it can contain prompts or secrets.
+        raise Model3DError(
+            f"No model identifier returned (finish_reason={safe_reason}, "
+            f"content_chars={len(content)}, "
+            f"function_call={bool(message.get('function_call'))}, "
+            f"functions_state_id={bool(message.get('functions_state_id'))})"
+        )
     return str(uuid.UUID(match.group(1)))
 
 
@@ -90,7 +104,7 @@ def _generate_sync(prompt: str) -> Model3D:
         headers = {"Authorization": "Bearer " + _token(), "Accept": "application/json"}
     payload = {
         "model": MODEL,
-        "messages": [{"role": "user", "content": "Сгенерируй 3D-модель в формате FBX: " + prompt}],
+        "messages": [{"role": "user", "content": "Сгенерируй 3D-модель " + prompt}],
         "function_call": "auto",
         "functions": [{"name": "text2model3d"}],
     }
