@@ -1,0 +1,103 @@
+"""GigaChat built-in text2model3d, using the documented REST V1 contract."""
+from __future__ import annotations
+
+import os
+import re
+import uuid
+from dataclasses import dataclass
+
+import requests
+
+from core.settings import GIGACHAT_API_KEY
+from infrastructure.ai.execution import run_ai_media_call
+
+MODEL = "GigaChat-2"
+API = "https://api.giga.chat/v1"
+OAUTH = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
+MAX_FILE_BYTES = 45 * 1024 * 1024  # below the standard Telegram bot upload limit
+MODEL_ID = re.compile(r'''data-model-id\s*=\s*["']([0-9a-fA-F-]{36})["']''')
+FBX_HEADER = b"Kaydara FBX Binary  \x00\x1a\x00"
+
+
+class Model3DError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Model3D:
+    data: bytes
+    model: str
+    usage: dict
+
+
+def _verify():
+    return os.environ.get("UPUPA_GIGACHAT_CA_BUNDLE") or True
+
+
+def parse_model_id(body: dict) -> str:
+    choice = body["choices"][0]
+    if choice.get("finish_reason") in {"blacklist", "length", "error", "content_filter"}:
+        raise Model3DError("Generation was not completed")
+    match = MODEL_ID.search(choice["message"].get("content") or "")
+    if not match:
+        raise Model3DError("No model identifier returned")
+    return str(uuid.UUID(match.group(1)))
+
+
+def _token() -> str:
+    if not GIGACHAT_API_KEY:
+        raise Model3DError("GigaChat is not configured")
+    key = GIGACHAT_API_KEY.strip()
+    authorization = key if key.lower().startswith("basic ") else "Basic " + key
+    with requests.post(
+        OAUTH,
+        headers={"Authorization": authorization, "RqUID": str(uuid.uuid4()), "Accept": "application/json"},
+        data={"scope": "GIGACHAT_API_PERS"},
+        timeout=(5, 15), verify=_verify(),
+    ) as response:
+        response.raise_for_status()
+        return response.json()["access_token"]
+
+
+def _generate_sync(prompt: str) -> Model3D:
+    headers = {"Authorization": "Bearer " + _token(), "Accept": "application/json"}
+    payload = {
+        "model": MODEL,
+        "messages": [{"role": "user", "content": "Сгенерируй 3D-модель в формате FBX: " + prompt}],
+        "function_call": "auto",
+        "functions": [{"name": "text2model3d"}],
+    }
+    # Never retry automatically after a generation attempt: it could already
+    # have consumed quota. Download only the validated provider UUID.
+    with requests.post(API + "/chat/completions", json=payload, headers=headers,
+                       timeout=(5, 200), verify=_verify()) as response:
+        response.raise_for_status()
+        body = response.json()
+    file_id = parse_model_id(body)
+    with requests.get(
+        API + "/files/" + file_id + "/content",
+        headers={"Authorization": headers["Authorization"], "Accept": "application/octet-stream"},
+        timeout=(5, 60), verify=_verify(), stream=True, allow_redirects=False,
+    ) as response:
+        response.raise_for_status()
+        if response.status_code != 200:
+            raise Model3DError("Unexpected model download status")
+        data = bytearray()
+        for chunk in response.iter_content(chunk_size=65536):
+            if len(data) + len(chunk) > MAX_FILE_BYTES:
+                raise Model3DError("Model exceeds Telegram upload limit")
+            data.extend(chunk)
+    # Accept binary or conventional ASCII FBX; reject HTML/JSON error bodies.
+    if not (data.startswith(FBX_HEADER) or bytes(data[:256]).lstrip().startswith(b"; FBX")):
+        raise Model3DError("Downloaded file is not an FBX model")
+    return Model3D(bytes(data), str(body.get("model") or MODEL), body.get("usage") or {})
+
+
+async def generate_model(prompt: str) -> Model3D:
+    prompt = prompt.strip()
+    if not prompt or len(prompt) > 500:
+        raise ValueError("Model prompt must contain 1–500 characters")
+    return await run_ai_media_call(
+        "gigachat.model3d", _generate_sync, prompt, requested_model=MODEL,
+        timeout_seconds=300, queue_timeout_seconds=20,
+    )
