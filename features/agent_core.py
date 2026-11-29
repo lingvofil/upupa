@@ -33,6 +33,9 @@ SYSTEM = (
     "не требуется, прекрати вызовы. Квитанции не содержат исходного текста. "
     "Не используй сведения чата для внешнего поиска. Медиаинструмент вызывай только "
     "по однозначной просьбе и только один, отдельно от других инструментов. "
+    "Дипломатические инструменты относятся исключительно к игровой механике Мир Упупы. "
+    "Они только предлагают одну операцию для подтверждения человеком, не исполняют её сразу. "
+    "Передавай точное название или номер государства из запроса, никогда не придумывай цель. "
     "Если не хватает параметров, не вызывай инструмент."
 )
 _active: set[tuple[int, int]] = set()
@@ -47,9 +50,9 @@ class AgentOutcome:
 
 
 def enabled(chat_id: int) -> bool:
-    from features.lab.flags import is_experiment_enabled
-    global_enabled = os.getenv("UPUPA_AGENT_ENABLED", "0").lower() in {"1", "true", "yes", "on"}
-    return bool(GIGACHAT_API_KEY and (global_enabled or is_experiment_enabled(chat_id, "agent"))
+    # Automatic in all chats after deployment; retain an emergency kill switch.
+    global_enabled = os.getenv("UPUPA_AGENT_ENABLED", "1").lower() in {"1", "true", "yes", "on"}
+    return bool(GIGACHAT_API_KEY and global_enabled
                 and chat_settings.get(str(chat_id), {}).get("agent_enabled", True))
 
 
@@ -254,7 +257,7 @@ async def maybe_run_agent(message) -> AgentOutcome | None:
     if not text or len(text) > 4000:
         return None
     group = message.chat.type in ("group", "supergroup")
-    media = os.getenv("UPUPA_AGENT_MEDIA_ENABLED", "0").lower() in {"1", "true", "yes", "on"}
+    media = os.getenv("UPUPA_AGENT_MEDIA_ENABLED", "1").lower() in {"1", "true", "yes", "on"}
     tools = select_tools(text, group, media)
     if not tools:
         return None

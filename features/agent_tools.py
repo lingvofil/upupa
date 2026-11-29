@@ -6,6 +6,7 @@ Only explicit, standalone media requests can select terminal tools.
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import re
 from collections import Counter
@@ -14,6 +15,7 @@ from typing import Any
 
 from core.inflight import single_flight
 from core.state import chat_settings
+from features.world.agent_diplomacy import ACTIONS as DIPLOMACY_ACTIONS
 
 MAX_RESULT_CHARS = 4500
 
@@ -75,11 +77,33 @@ TOOLS = (
     ToolSpec("speak_text", "Озвучить указанный пользователем текст, без генерации нового содержания", r"озвучь|прочитай вслух|произнеси", "text", direct=True),
     ToolSpec("radio_episode", "Записать стандартный выпуск Радио Упупы о недавней истории этого чата", r"(сделай|запиши|подготовь|включи).{0,50}(радио|выпуск радио)", direct=True, group_only=True),
 )
-REGISTRY = {tool.name: tool for tool in TOOLS}
+MODEL3D_TOOL = ToolSpec(
+    "generate_3d_model", "Создать 3D-модель FBX по явному текстовому описанию",
+    r"(?:создай|сгенерируй|сделай|смоделируй|нарисуй|построй).{0,45}(?:3\s*d|3д|3-д|тр[её]хмерн|объ[её]мн.{0,10}модел)|смоделируй",
+    "prompt", direct=True,
+)
+DIPLOMACY_TOOLS = tuple(
+    ToolSpec("world_" + action, "Мир Упупы (игра): " + label + ". Только подготовить подтверждение; target — точное название или номер государства",
+             pattern, "target", direct=True, group_only=True)
+    for action, (label, pattern) in DIPLOMACY_ACTIONS.items()
+)
+REGISTRY = {tool.name: tool for tool in (*TOOLS, *DIPLOMACY_TOOLS, MODEL3D_TOOL)}
+
+
+def model3d_available() -> bool:
+    # Separate PR #893 can be merged before or after this agent PR.
+    return importlib.util.find_spec("features.model3d") is not None
 
 
 def select_tools(text: str, group: bool, media: bool = True) -> tuple[ToolSpec, ...]:
     """Shortlist by local cues, no extra LLM classifier or full tool catalog."""
+    diplomacy = tuple(t for t in DIPLOMACY_TOOLS if group and re.search(t.pattern, text, re.I))
+    if diplomacy:
+        # Diplomatic operations have their own confirmation and may never be
+        # grouped with unrelated read or media operations.
+        return diplomacy if len(diplomacy) == 1 else ()
+    if media and model3d_available() and re.search(MODEL3D_TOOL.pattern, text, re.I):
+        return (MODEL3D_TOOL,)
     selected = tuple(
         tool for tool in TOOLS if (group or not tool.group_only)
         and (media or not tool.direct) and re.search(tool.pattern, text, re.I)
@@ -220,7 +244,15 @@ async def _radio(message) -> None:
 
 
 async def execute_direct(name: str, arguments: dict, message) -> None:
-    if name == "generate_image":
+    if name.startswith("world_") and name.removeprefix("world_") in DIPLOMACY_ACTIONS:
+        # Transport adapter: real message, real confirmation callback, no
+        # fabricated Telegram updates and no direct state mutation by LLM.
+        from handlers.world_interactions import prepare_agent_diplomacy
+        await prepare_agent_diplomacy(message, name.removeprefix("world_"), arguments["target"])
+    elif name == "generate_3d_model":
+        from features.model3d import send_model
+        await send_model(message, arguments["prompt"])
+    elif name == "generate_image":
         await _image(message, arguments["prompt"])
     elif name == "speak_text":
         await _speech(message, arguments["text"])

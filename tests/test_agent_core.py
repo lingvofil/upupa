@@ -116,3 +116,23 @@ def test_v2_duplicate_ids_are_rejected():
     call = {"function_call": {"id": "same", "name": "get_weather", "arguments": {"city": "Москва"}}}
     with pytest.raises(ValueError):
         decode_response(ULTRA, {"messages": [{"role": "assistant", "content": [call, call]}]})
+
+
+def test_agent_default_all_chats_without_lab(monkeypatch):
+    monkeypatch.setattr(agent_core, "GIGACHAT_API_KEY", "test")
+    monkeypatch.delenv("UPUPA_AGENT_ENABLED", raising=False)
+    assert agent_core.enabled(12345)
+    assert agent_core.enabled(agent_core.SPECIAL_CHAT_ID)
+    monkeypatch.setenv("UPUPA_AGENT_ENABLED", "0")
+    assert not agent_core.enabled(12345)
+
+
+def test_diplomacy_shortlist_and_3d_availability(monkeypatch):
+    selected = agent_tools.select_tools("Упупа, объяви войну государству №7", True)
+    assert [t.name for t in selected] == ["world_war"]
+    assert not agent_tools.select_tools("объяви войну государству №7", False)
+    assert all(not t.direct for t in agent_tools.select_tools("Какие союзы у нашего государства?", True))
+    monkeypatch.setattr(agent_tools, "model3d_available", lambda: True)
+    assert [t.name for t in agent_tools.select_tools("Упупа, создай 3D-модель жабы", True)] == ["generate_3d_model"]
+    monkeypatch.setattr(agent_tools, "model3d_available", lambda: False)
+    assert not any(t.name == "generate_3d_model" for t in agent_tools.select_tools("создай 3D-модель жабы", True))

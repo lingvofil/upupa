@@ -23,7 +23,6 @@ EXPERIMENTS: tuple[Experiment, ...] = (
     Experiment("oracle", "Оракул", ("оракул",)),
     Experiment("guru", "Гуру", ("гуру",), public=True),
     Experiment("brain_chat", "Мозг чата", ("мозг",)),
-    Experiment("agent", "Автоматический агент Упупы", ("агент",)),
 )
 
 
