@@ -169,3 +169,16 @@ async def generate_pun_with_image(message: types.Message):
 @ai_feature("текст на картинку")
 async def add_text_to_image(message: types.Message):
     await handle_add_text_command(message)
+
+
+# 3D is independent of the image waterfall and shares its media governor.
+from features.model3d import model_prompt, send_model
+
+
+@router.message(lambda message: message.from_user is not None
+                and not message.from_user.is_bot
+                and not getattr(message, "sender_chat", None)
+                and message.from_user.id not in BLOCKED_USERS
+                and model_prompt(message.text) is not None)
+async def generate_model_command(message: types.Message):
+    await send_model(message, model_prompt(message.text) or "")
