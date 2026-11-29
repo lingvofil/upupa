@@ -68,3 +68,6 @@ sasulka_ranking.db*
 
 # Static site build output (scripts/build_site.py)
 _site/
+
+# Temporary generated 3D models; not deployment state or git assets.
+/.model3d-viewer/

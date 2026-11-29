@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111827">
+  <title>Упупа · 3D Viewer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="?view=model3d&amp;asset=viewer.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"}}</script>
+  <script type="module" src="?view=model3d&amp;asset=viewer.js"></script>
+</head>
+<body>
+  <main>
+    <header><div class="eyebrow">UPUPA / 3D STUDIO</div><h1>3D-модель</h1><p>Вращай одним пальцем или мышью. Масштаб — двумя пальцами или колёсиком.</p></header>
+    <section id="stage" aria-label="Интерактивная 3D-модель"><div id="status" role="status">Загружаю просмотрщик… Если загрузка не началась, проверь соединение и версию Telegram.</div></section>
+    <section class="controls" aria-label="Управление">
+      <button id="reset" disabled>Сбросить вид</button><button id="rotate" disabled aria-pressed="false">Автовращение</button>
+      <button id="wire" disabled aria-pressed="false">Каркас</button><button id="grid" disabled aria-pressed="true">Сетка</button>
+      <label>Фон <select id="background" disabled><option value="dark">Тёмный</option><option value="light">Светлый</option><option value="studio">Студия</option></select></label>
+      <label>Свет <input id="light" type="range" min="0.5" max="3" step="0.1" value="1.5" disabled></label>
+    </section>
+    <section class="downloads"><button id="fbx" disabled>FBX ↓</button><button id="glb" disabled>GLB ↓</button><button id="png" disabled>PNG ↓</button></section>
+    <p id="notice" role="status">Оригинал FBX также остаётся в сообщении бота. Ссылка действует 7 дней.</p>
+  </main>
+</body>
+</html>
