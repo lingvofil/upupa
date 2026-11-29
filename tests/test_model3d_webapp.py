@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 from urllib.parse import urlencode
 
 import pytest
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from tests import test_smoke_imports  # noqa: F401
@@ -50,7 +51,14 @@ def test_authenticated_viewer_and_membership(tmp_path, monkeypatch):
     member = AsyncMock(return_value=SimpleNamespace(status="member"))
     monkeypatch.setattr(crocodile, "bot", SimpleNamespace(get_chat_member=member))
     async def scenario():
-        async with TestClient(TestServer(crocodile.app)) as client:
+        # The production application is a singleton with Socket.IO and an
+        # event-loop binding. Do not start it in a second asyncio.run() test:
+        # reuse the real HTTP entry points in a fresh test application.
+        app = web.Application()
+        app.router.add_get("/game", crocodile.serve_index)
+        app.router.add_post("/game", crocodile.serve_game_action)
+        app.cleanup_ctx.append(viewer.cleanup_context)
+        async with TestClient(TestServer(app)) as client:
             start = viewer.START_PREFIX + token
             async with client.get("/game", params={"tgWebAppStartParam": start}) as response:
                 assert response.status == 200
