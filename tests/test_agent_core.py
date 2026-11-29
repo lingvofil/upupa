@@ -122,8 +122,8 @@ def test_fallback_does_not_promote_other_chats(monkeypatch):
     monkeypatch.setattr(agent_core, "_plan", fail)
     result = asyncio.run(agent_core._execute(message, "погода в Москве", agent_tools.available_tools(True)))
     assert tried == [LITE]
-    assert result.delivered
-    assert "недоступен" in message.reply.call_args.args[0]
+    assert not result.delivered and not result.context
+    message.reply.assert_not_awaited()
 
 
 def test_v2_duplicate_ids_are_rejected():
@@ -289,3 +289,46 @@ def test_no_escalation_outside_expert(monkeypatch):
     monkeypatch.setattr(agent_core, "_plan", planner)
     assert asyncio.run(agent_core._execute(message, "сложная задача", agent_tools.available_tools(True))).delivered
     planner.assert_awaited_once()
+
+
+def test_recovery_transport_failure_falls_back_to_dialogue(monkeypatch):
+    from unittest.mock import AsyncMock
+    message = _message()
+    stop = decode_response(LITE, {"choices": [{"finish_reason": "stop", "message": {"content": "text only"}}]})
+    planner = AsyncMock(side_effect=[stop, RuntimeError("provider unavailable")])
+    execute = AsyncMock()
+    monkeypatch.setattr(agent_core, "_plan", planner)
+    monkeypatch.setattr(agent_core, "execute_direct", execute)
+    outcome = asyncio.run(agent_core._execute(message, "обычный запрос", agent_tools.available_tools(True)))
+    assert not outcome.delivered and not outcome.context
+    assert planner.await_count == 2
+    execute.assert_not_awaited()
+    message.reply.assert_not_awaited()
+
+
+def test_escalation_transport_failure_falls_back_to_dialogue(monkeypatch):
+    from unittest.mock import AsyncMock
+    message = _message(agent_core.SPECIAL_CHAT_ID)
+    planner = AsyncMock(side_effect=[
+        _v1_call("escalate_planning", {"level": "pro"}),
+        RuntimeError("Pro unavailable"), RuntimeError("Lite unavailable"),
+    ])
+    monkeypatch.setattr(agent_core, "_plan", planner)
+    monkeypatch.setattr(agent_core, "_recent_usage", AsyncMock(return_value={}))
+    monkeypatch.setattr(agent_core, "model_chain", lambda *_args: (PRO, LITE))
+    outcome = asyncio.run(agent_core._execute(message, "сложный запрос", agent_tools.available_tools(True, expert=True)))
+    assert not outcome.delivered and not outcome.context
+    assert [call.args[0] for call in planner.call_args_list] == [LITE, PRO, LITE]
+    message.reply.assert_not_awaited()
+
+
+def test_failed_terminal_action_is_not_replayed_as_dialogue(monkeypatch):
+    from unittest.mock import AsyncMock
+    message = _message()
+    monkeypatch.setattr(agent_core, "_plan", AsyncMock(return_value=_v1_call("generate_image", {"prompt": "жаба"})))
+    action = AsyncMock(side_effect=RuntimeError("delivery failed"))
+    monkeypatch.setattr(agent_core, "execute_direct", action)
+    outcome = asyncio.run(agent_core._execute(message, "нарисуй жабу", agent_tools.available_tools(True)))
+    assert outcome.delivered
+    action.assert_awaited_once()
+    message.reply.assert_awaited_once()
