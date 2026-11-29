@@ -106,7 +106,11 @@ DIPLOMACY_TOOLS = tuple(
              "target", direct=True, group_only=True)
     for action, (label, _legacy_pattern) in DIPLOMACY_ACTIONS.items()
 )
-REGISTRY = {tool.name: tool for tool in (*TOOLS, *DIPLOMACY_TOOLS, MODEL3D_TOOL, COMIC_TOOL)}
+ATTACHMENT_TOOL = ToolSpec(
+    "analyze_attachment",
+    "Ответить на вопрос о реальном фото, скриншоте, видео, GIF, аудио или поддерживаемом медиафайле в текущем сообщении или реплае. Читать текст на картинке, оценивать шутку, объяснять смысл, распознавать содержание и отвечать по существу. Уточнения 'это', 'эта шутка', 'что думаешь' относятся к вложению. Не просить повторно прислать уже доступное медиа. Параметров нет: вопрос и файл привязаны к текущему сообщению. Не выбирать для обычного разговора или генерации нового изображения.",
+)
+REGISTRY = {tool.name: tool for tool in (*TOOLS, *DIPLOMACY_TOOLS, MODEL3D_TOOL, COMIC_TOOL, ATTACHMENT_TOOL)}
 
 
 def model3d_available() -> bool:
@@ -121,13 +125,14 @@ ESCALATE_TOOL = ToolSpec("escalate_planning", "Передать сложное �
 CONTROL_NAMES = frozenset(t.name for t in (DIALOGUE_TOOL, CLARIFY_TOOL, UNSUPPORTED_TOOL, ESCALATE_TOOL))
 
 
-def available_tools(group: bool, media: bool = True, expert: bool = False) -> tuple[ToolSpec, ...]:
+def available_tools(group: bool, media: bool = True, expert: bool = False, *, has_attachment: bool = False) -> tuple[ToolSpec, ...]:
     """Availability and authorization only; never filter by user wording."""
     tools = (*TOOLS, *DIPLOMACY_TOOLS, COMIC_TOOL, MODEL3D_TOOL)
     actions = tuple(t for t in tools if (group or not t.group_only)
                     and (media or not t.direct)
                     and (t.name != MODEL3D_TOOL.name or model3d_available()))
-    return (*actions, DIALOGUE_TOOL, CLARIFY_TOOL, UNSUPPORTED_TOOL,
+    return (*actions, *((ATTACHMENT_TOOL,) if media and has_attachment else ()),
+            DIALOGUE_TOOL, CLARIFY_TOOL, UNSUPPORTED_TOOL,
             *((ESCALATE_TOOL,) if expert else ()))
 
 
@@ -140,7 +145,10 @@ def _compact(value: Any) -> str:
 async def execute_read(name: str, arguments: dict, message) -> str:
     chat_id = int(message.chat.id)
     user_id = int(message.from_user.id)
-    if name in {"get_weather", "get_weather_forecast"}:
+    if name == "analyze_attachment":
+        from features.agent_attachments import analyze_attachment
+        value = await analyze_attachment(message)
+    elif name in {"get_weather", "get_weather_forecast"}:
         from services.weather import get_weather, get_weekly_forecast
         city = arguments["city"]
         if name == "get_weather":
