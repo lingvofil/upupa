@@ -220,6 +220,7 @@ async def analyze_media_bytes(
     chat_id: int | str | None = None,
     *,
     source_name: str | None = None,
+    strict_errors: bool = False,
 ) -> str:
     """Анализирует медиа, не блокируя event loop синхронными provider SDK."""
     try:
@@ -314,6 +315,8 @@ async def analyze_media_bytes(
         return response.text
     except Exception as e:
         logging.error(f"Ошибка при анализе медиа байтов ({mime_type}): {e}")
+        if strict_errors:
+            raise
         return "Нихуя не понял, давай еще раз."
 
 

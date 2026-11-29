@@ -535,7 +535,7 @@ async def handle_bot_conversation(
     chat_id = str(message.chat.id)
 
     is_bot_sender = bool(message.from_user and message.from_user.is_bot)
-    original_user_input = telegram_message_text(message) if is_bot_sender else message.text or ""
+    original_user_input = telegram_message_text(message) if is_bot_sender else (getattr(message, "text", None) or getattr(message, "caption", None) or "")
     user_input = original_user_input
     if not user_input or not isinstance(user_input, str):
         user_input = ""

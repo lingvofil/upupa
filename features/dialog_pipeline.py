@@ -203,11 +203,12 @@ async def process_general_dialog_message(message: Message) -> None:
     replied_user = getattr(message.reply_to_message, "from_user", None)
     is_reply_to_bot = replied_user is not None and replied_user.id == bot.id
 
-    if message.text:
-        if message.text.lower().startswith("упупа"):
-            text_lower = normalize_upupa_command(message.text)
+    appeal_text = getattr(message, "text", None) or getattr(message, "caption", None) or ""
+    if appeal_text:
+        if appeal_text.lower().startswith("упупа"):
+            text_lower = normalize_upupa_command(appeal_text)
         else:
-            text_lower = message.text.lower()
+            text_lower = appeal_text.lower()
 
         if (
             text_lower.startswith("пися")
@@ -218,11 +219,13 @@ async def process_general_dialog_message(message: Message) -> None:
         ):
             is_direct_appeal = True
 
-        if not is_direct_appeal and message.entities:
-            for entity in message.entities:
+        appeal_entities = (getattr(message, "entities", None) if getattr(message, "text", None)
+                           else getattr(message, "caption_entities", None))
+        if not is_direct_appeal and appeal_entities:
+            for entity in appeal_entities:
                 if (
                     entity.type == "mention"
-                    and message.text[entity.offset : entity.offset + entity.length]
+                    and appeal_text[entity.offset : entity.offset + entity.length]
                     == "@" + (await bot.get_me()).username
                 ):
                     is_direct_appeal = True
