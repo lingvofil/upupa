@@ -10,23 +10,24 @@ from infrastructure.ai.gigachat_agent import (
 )
 
 
-def test_lite_only_outside_expert_and_budget_degrades():
-    text = "Сравни статистику, соцграф и историю чата"
-    tools = agent_tools.select_tools(text, True)
+def test_catalog_is_availability_only(monkeypatch):
+    monkeypatch.setattr(agent_tools, "model3d_available", lambda: True)
+    names = {t.name for t in agent_tools.available_tools(True)}
+    assert {"generate_image", "generate_chat_comic", "generate_3d_model", "world_war", "respond_in_dialogue"} <= names
+    assert "escalate_planning" not in names
+    assert "escalate_planning" in {t.name for t in agent_tools.available_tools(True, expert=True)}
+    assert all(not t.group_only for t in agent_tools.available_tools(False))
+    assert all(not t.direct for t in agent_tools.available_tools(True, media=False))
+    monkeypatch.setattr(agent_tools, "model3d_available", lambda: False)
+    assert "generate_3d_model" not in {t.name for t in agent_tools.available_tools(True)}
+
+
+def test_model_budget():
     expert = agent_core.SPECIAL_CHAT_ID
-    assert agent_core.model_chain(123, text, tools) == (LITE,)
-    assert agent_core.model_chain(expert, text, tools)[0] == ULTRA
-    assert agent_core.model_chain(expert, text, tools, {ULTRA: 2_000_000})[0] == MAX
-    assert agent_core.model_chain(expert, text, tools, {ULTRA: 2_000_000, MAX: 2_000_000, PRO: 2_000_000}) == (LITE,)
-
-
-def test_select_tools_chat_scope_and_explicit_media():
-    assert not agent_tools.select_tools("привет как дела", True)
-    assert not agent_tools.select_tools("какая статистика в чате", False)
-    assert not agent_tools.select_tools("нарисуй жабу", True, media=False)
-    assert agent_tools.select_tools("нарисуй жабу", True)[0].name == "generate_image"
-    assert not agent_tools.select_tools("нарисуй картинку про историю чата", True)
-    assert all(not t.direct for t in agent_tools.select_tools("Какая погода и праздники?", True))
+    assert agent_core.model_chain(123, "ultra") == (LITE,)
+    assert agent_core.model_chain(expert, "ultra")[0] == ULTRA
+    assert agent_core.model_chain(expert, "ultra", {ULTRA: 2_000_000})[0] == MAX
+    assert agent_core.model_chain(expert, "ultra", {ULTRA: 2_000_000, MAX: 2_000_000, PRO: 2_000_000}) == (LITE,)
 
 
 def test_registry_rejects_untrusted_ids_and_types():
@@ -73,16 +74,28 @@ def test_native_v1_and_filter():
     assert not decode_response(LITE, body).calls
 
 
+def _v1_call(name, args):
+    return decode_response(LITE, {"choices": [{"finish_reason": "function_call", "message": {
+        "role": "assistant", "content": "", "functions_state_id": "state",
+        "function_call": {"name": name, "arguments": args},
+    }}]})
+
+
+def _message(chat_id=123):
+    from unittest.mock import AsyncMock
+    return SimpleNamespace(chat=SimpleNamespace(id=chat_id, type="group"),
+                           from_user=SimpleNamespace(id=7), reply=AsyncMock())
+
+
 def test_parallel_results_not_returned_to_planner(monkeypatch):
-    chat_id = agent_core.SPECIAL_CHAT_ID
-    message = SimpleNamespace(chat=SimpleNamespace(id=chat_id, type="group"), from_user=SimpleNamespace(id=7))
-    text = "Сравни статистику и погоду в Москве"
-    tools = agent_tools.select_tools(text, True)
+    message = _message(agent_core.SPECIAL_CHAT_ID)
     calls = []
     async def usage():
         return {}
     async def plan(model, messages, schemas):
         calls.append((model, messages))
+        if model == LITE:
+            return _v1_call("escalate_planning", {"level": "ultra"})
         return decode_response(ULTRA, {"messages": [{
             "role": "assistant", "content": [
                 {"function_call": {"id": "1", "name": "chat_activity", "arguments": {}}},
@@ -94,22 +107,23 @@ def test_parallel_results_not_returned_to_planner(monkeypatch):
     monkeypatch.setattr(agent_core, "_recent_usage", usage)
     monkeypatch.setattr(agent_core, "_plan", plan)
     monkeypatch.setattr(agent_core, "execute_read", read)
-    result = asyncio.run(agent_core._execute(message, text, tools))
+    result = asyncio.run(agent_core._execute(message, "Сопоставь данные", agent_tools.available_tools(True, expert=True)))
     assert "RAW_PRIVATE_TOOL_RESULT" in result.context
-    assert len(calls) == 1
+    assert [model for model, _ in calls] == [LITE, ULTRA]
     assert "RAW_PRIVATE_TOOL_RESULT" not in repr(calls)
 
 
 def test_fallback_does_not_promote_other_chats(monkeypatch):
-    message = SimpleNamespace(chat=SimpleNamespace(id=123, type="group"), from_user=SimpleNamespace(id=7))
+    message = _message()
     tried = []
     async def fail(model, messages, schemas):
         tried.append(model)
         raise RuntimeError("unavailable")
     monkeypatch.setattr(agent_core, "_plan", fail)
-    result = asyncio.run(agent_core._execute(message, "погода в Москве", agent_tools.select_tools("погода в Москве", True)))
+    result = asyncio.run(agent_core._execute(message, "погода в Москве", agent_tools.available_tools(True)))
     assert tried == [LITE]
-    assert "недоступен" in result.context
+    assert result.delivered
+    assert "недоступен" in message.reply.call_args.args[0]
 
 
 def test_v2_duplicate_ids_are_rejected():
@@ -127,54 +141,62 @@ def test_agent_default_all_chats_without_lab(monkeypatch):
     assert not agent_core.enabled(12345)
 
 
-def test_diplomacy_shortlist_and_3d_availability(monkeypatch):
-    selected = agent_tools.select_tools("Упупа, объяви войну государству №7", True)
-    assert [t.name for t in selected] == ["world_war"]
-    assert not agent_tools.select_tools("объяви войну государству №7", False)
-    assert all(not t.direct for t in agent_tools.select_tools("Какие союзы у нашего государства?", True))
-    monkeypatch.setattr(agent_tools, "model3d_available", lambda: True)
-    assert [t.name for t in agent_tools.select_tools("Упупа, создай 3D-модель жабы", True)] == ["generate_3d_model"]
-    monkeypatch.setattr(agent_tools, "model3d_available", lambda: False)
-    assert not any(t.name == "generate_3d_model" for t in agent_tools.select_tools("создай 3D-модель жабы", True))
 
 
-@pytest.mark.parametrize("text", [
-    "упупа а можешь нарисовать комикс по чату",
-    "упупа рисуй комикс",
-    "Упупа, нарисуй комикс по истории чата!",
-    "сделай комикс про нас",
-    "Упупа, нарисуй комикс за последние 12 часов",
+@pytest.mark.parametrize("text,tool,args", [
+    ("упупа а можешь нарисовать комикс по чату", "generate_chat_comic", {}),
+    ("упупа рисуй комикс", "generate_chat_comic", {}),
+    ("Хочу увидеть удода в доспехах", "generate_image", {"prompt": "удод в доспехах"}),
+    ("Представь это в объёме", "generate_3d_model", {"prompt": "удод"}),
+    ("Предложи союз государству №7", "world_alliance", {"target": "№7"}),
 ])
-def test_comic_shortlist(text):
-    assert [t.name for t in agent_tools.select_tools(text, True)] == ["generate_chat_comic"]
-    assert not agent_tools.select_tools(text, True, media=False)
-    assert not agent_tools.select_tools(text, False)
-
-
-@pytest.mark.parametrize("text", [
-    "упупа не рисуй комикс",
-    "упупа зачем ты рисуешь комикс?",
-    "упупа нарисуй комикс за прошлый год",
-    "упупа нарисуй комикс про жабу",
-    "упупа рисуй комикс и отправь всем",
-])
-def test_comic_local_route_is_narrow(text):
-    assert not agent_tools.is_chat_comic_request(text)
-    assert not any(t.name == "generate_chat_comic" for t in agent_tools.select_tools(text, True))
-
-
-def test_comic_dispatch_without_planner(monkeypatch):
+def test_model_decides_not_local_regex(monkeypatch, text, tool, args):
     from unittest.mock import AsyncMock
-    message = SimpleNamespace(chat=SimpleNamespace(id=123, type="group"), from_user=SimpleNamespace(id=7))
-    text = "упупа а можешь нарисовать комикс по чату"
-    planner = AsyncMock(side_effect=AssertionError("planner must not run"))
+    monkeypatch.setattr(agent_tools, "model3d_available", lambda: True)
+    message = _message()
+    planner = AsyncMock(return_value=_v1_call(tool, args))
     execute = AsyncMock()
     monkeypatch.setattr(agent_core, "_plan", planner)
     monkeypatch.setattr(agent_core, "execute_direct", execute)
-    result = asyncio.run(agent_core._execute(message, text, agent_tools.select_tools(text, True)))
+    result = asyncio.run(agent_core._execute(message, text, agent_tools.available_tools(True)))
     assert result.delivered
-    planner.assert_not_awaited()
-    execute.assert_awaited_once_with("generate_chat_comic", {}, message)
+    planner.assert_awaited_once()
+    schemas = planner.call_args.args[2]
+    assert {"generate_image", "generate_chat_comic", "respond_in_dialogue"} <= {s["name"] for s in schemas}
+    execute.assert_awaited_once_with(tool, args, message)
+
+
+def test_dialogue_requires_semantic_decision(monkeypatch):
+    from unittest.mock import AsyncMock
+    message = _message()
+    execute = AsyncMock()
+    monkeypatch.setattr(agent_core, "execute_direct", execute)
+    monkeypatch.setattr(agent_core, "_plan", AsyncMock(return_value=_v1_call("respond_in_dialogue", {})))
+    outcome = asyncio.run(agent_core._execute(message, "Привет", agent_tools.available_tools(True)))
+    assert not outcome.delivered and not outcome.context
+    execute.assert_not_awaited()
+    message.reply.assert_not_awaited()
+
+
+def test_no_call_is_not_persona_fallback(monkeypatch):
+    from unittest.mock import AsyncMock
+    message = _message()
+    plan = decode_response(LITE, {"choices": [{"finish_reason": "stop", "message": {"content": "Я не художник"}}]})
+    monkeypatch.setattr(agent_core, "_plan", AsyncMock(return_value=plan))
+    result = asyncio.run(agent_core._execute(message, "Хочу рисунок", agent_tools.available_tools(True)))
+    assert result.delivered
+    message.reply.assert_awaited_once()
+
+
+def test_unavailable_tool_cannot_execute(monkeypatch):
+    from unittest.mock import AsyncMock
+    message = _message()
+    execute = AsyncMock()
+    monkeypatch.setattr(agent_core, "execute_direct", execute)
+    monkeypatch.setattr(agent_core, "_plan", AsyncMock(return_value=_v1_call("generate_image", {"prompt": "жаба"})))
+    outcome = asyncio.run(agent_core._execute(message, "Хочу рисунок", agent_tools.available_tools(True, media=False)))
+    assert outcome.delivered
+    execute.assert_not_awaited()
 
 
 def test_comic_calls_native_service(monkeypatch):
@@ -182,17 +204,15 @@ def test_comic_calls_native_service(monkeypatch):
     from AI import comic
     service = AsyncMock()
     monkeypatch.setattr(comic, "process_comic_command", service)
-    message = SimpleNamespace(chat=SimpleNamespace(id=123, type="group"), from_user=SimpleNamespace(id=7))
+    message = _message()
     asyncio.run(agent_tools.execute_direct("generate_chat_comic", {}, message))
     service.assert_awaited_once_with(message)
 
 
-def test_media_no_call_returns_honest_status(monkeypatch):
+def test_no_escalation_outside_expert(monkeypatch):
     from unittest.mock import AsyncMock
-    message = SimpleNamespace(chat=SimpleNamespace(id=123, type="group"), from_user=SimpleNamespace(id=7), reply=AsyncMock())
-    plan = decode_response(LITE, {"choices": [{"finish_reason": "stop", "message": {"content": "text only"}}]})
-    monkeypatch.setattr(agent_core, "_plan", AsyncMock(return_value=plan))
-    text = "нарисуй жабу"
-    result = asyncio.run(agent_core._execute(message, text, agent_tools.select_tools(text, True)))
-    assert result.delivered
-    message.reply.assert_awaited_once()
+    message = _message()
+    planner = AsyncMock(return_value=_v1_call("escalate_planning", {"level": "ultra"}))
+    monkeypatch.setattr(agent_core, "_plan", planner)
+    assert asyncio.run(agent_core._execute(message, "сложная задача", agent_tools.available_tools(True))).delivered
+    planner.assert_awaited_once()
