@@ -223,6 +223,17 @@ async def _failure(message, reason: str) -> AgentOutcome:
     return AgentOutcome(delivered=True)
 
 
+def _dialogue_fallback(message, reason: str) -> AgentOutcome:
+    """Fail open before execution, through the existing dialogue pipeline.
+
+    No Telegram message here: an empty outcome lets the configured dialogue
+    model answer the original user message once. Never use after a tool ran
+    or a provider returned an explicit blocked response.
+    """
+    logger.info("[agent] fallback=dialogue chat=%s reason=%s", message.chat.id, reason)
+    return AgentOutcome()
+
+
 async def _execute(message, text: str, tools: tuple[ToolSpec, ...]) -> AgentOutcome:
     text = planner_request(text, message)
     lookup = {tool.name: tool for tool in tools}
@@ -244,7 +255,7 @@ async def _execute(message, text: str, tools: tuple[ToolSpec, ...]) -> AgentOutc
         except Exception as exc:
             logger.warning("[agent] planning failed model=%s type=%s", candidate, type(exc).__name__)
     if model is None or response is None:
-        return await _failure(message, "Агент сейчас недоступен. Попробуй немного позже.")
+        return _dialogue_fallback(message, "planning_unavailable")
     recovered = False
     if response.finish_reason not in BLOCKED_REASONS and (
         not response.calls or (
@@ -258,7 +269,7 @@ async def _execute(message, text: str, tools: tuple[ToolSpec, ...]) -> AgentOutc
             repaired = await _recover_decision(model, text, lookup)
         except Exception as exc:
             logger.warning("[agent] recovery failed type=%s", type(exc).__name__)
-            repaired = None
+            return _dialogue_fallback(message, "recovery_unavailable")
         if repaired is None:
             return await _failure(message, "Сейчас не получилось обработать запрос. Действие не выполнено.")
         response = repaired
@@ -284,13 +295,13 @@ async def _execute(message, text: str, tools: tuple[ToolSpec, ...]) -> AgentOutc
             except Exception as exc:
                 logger.warning("[agent] escalation failed model=%s type=%s", candidate, type(exc).__name__)
         if response is None:
-            return await _failure(message, "Не удалось спланировать сложную задачу.")
+            return _dialogue_fallback(message, "escalation_unavailable")
         if not response.calls and response.finish_reason not in BLOCKED_REASONS:
             try:
                 response = await _recover_decision(model, text, lookup)
             except Exception as exc:
                 logger.warning("[agent] escalation recovery failed type=%s", type(exc).__name__)
-                response = None
+                return _dialogue_fallback(message, "escalation_recovery_unavailable")
             if response is None:
                 return await _failure(message, "Сейчас не получилось обработать сложную задачу.")
             recovered = True

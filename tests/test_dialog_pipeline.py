@@ -360,3 +360,34 @@ def test_series_delay_never_below_participant_minimum_gap():
 
     timing = {"rates": [10.0], "min_gap": 3.0}
     assert series_delay("ору", timing, random.Random(0)) == 3.0
+
+
+def test_agent_unavailable_reuses_regular_dialogue_once(monkeypatch):
+    from collections import OrderedDict
+    from unittest.mock import AsyncMock
+    from features import agent_core, dialog_pipeline as pipeline
+    from infrastructure.ai.execution import AIQueueTimeoutError
+
+    monkeypatch.setitem(pipeline.chat_settings, "77", {
+        "dialog_enabled": True, "active_model": "gemini", "prompt_type": "standard",
+    })
+    monkeypatch.setattr(pipeline, "update_chat_settings", lambda _: None)
+    monkeypatch.setattr(pipeline, "handle_serious_mode_reply", AsyncMock(return_value=False))
+    monkeypatch.setattr(pipeline, "bot", SimpleNamespace(id=999, send_chat_action=AsyncMock()))
+    monkeypatch.setattr(agent_core, "enabled", lambda _: True)
+    monkeypatch.setattr(agent_core, "BLOCKED_USERS", set())
+    monkeypatch.setattr(agent_core, "_seen", OrderedDict())
+    monkeypatch.setattr(agent_core, "_active", set())
+    planner = AsyncMock(side_effect=AIQueueTimeoutError("queue busy"))
+    monkeypatch.setattr(agent_core, "_plan", planner)
+    conversation = AsyncMock(return_value="Обычный ответ")
+    monkeypatch.setattr(pipeline, "handle_bot_conversation", conversation)
+    message, _, replies = _message(text="упупа как дела")
+    message.chat.type = "private"
+
+    asyncio.run(pipeline.process_general_dialog_message(message))
+
+    planner.assert_awaited_once()
+    conversation.assert_awaited_once_with(message, message.from_user.first_name)
+    assert replies == ["Обычный ответ"]
+    assert not agent_core._active
