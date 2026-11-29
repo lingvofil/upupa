@@ -26,6 +26,14 @@
         target.searchParams.set("view", "tokens");
         window.location.replace(target.pathname + target.search + target.hash);
       }
+      if (startParam.startsWith("model3d_")) {
+        const target = new URL(window.location.href);
+        target.pathname = "/game";
+        target.searchParams.set("view", "model3d");
+        target.searchParams.set("tgWebAppStartParam", startParam);
+        window.location.replace(target.pathname + target.search + target.hash);
+        return;
+      }
       if (startParam.startsWith("guru_")) {
         const target = new URL(window.location.href);
         target.pathname = "/game";

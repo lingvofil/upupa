@@ -32,6 +32,7 @@ from games.token_dashboard import serve_token_dashboard, token_dashboard_api
 from games.social_webapp import serve_social_app, social_api
 from games.guru_webapp import guru_api, serve_guru
 from games.sasulka_webapp import sasulka_api, serve_sasulka
+from games.model3d_webapp import model3d_api, serve_model3d, cleanup_context as model3d_cleanup
 from games.webapp_auth import (
     WebAppAuthError,
     authorize_crocodile_drawer,
@@ -100,6 +101,7 @@ sio = socketio.AsyncServer(
 )
 app = web.Application(client_max_size=20 * 1024 * 1024)
 sio.attach(app)
+app.cleanup_ctx.append(model3d_cleanup)
 
 
 # ================== УТИЛИТЫ ==================
@@ -769,6 +771,8 @@ async def final_frame(sid, data):
 async def serve_index(request: web.Request):
     view = str(request.query.get("view", "")).strip().lower()
     start = request.query.get("tgWebAppStartParam", "")
+    if view == "model3d" or start.startswith("model3d_"):
+        return await serve_model3d(request)
     if view == "sasulka" or start == "drop" or start.startswith("drop_"):
         return await serve_sasulka(request)
     if view == "guru" or start.startswith("guru_"):
@@ -792,6 +796,8 @@ app.router.add_get("/game/", serve_index)
 
 async def serve_game_action(request: web.Request):
     view = request.query.get("view")
+    if view == "model3d":
+        return await model3d_api(request, bot)
     if view == "guru":
         return await guru_api(request, bot)
     if view == "sasulka":

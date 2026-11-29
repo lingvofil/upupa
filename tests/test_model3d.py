@@ -27,7 +27,9 @@ def test_parse_provider_result():
         gigachat_3d.parse_model_id(response)
 
 
-def test_native_delivery(monkeypatch):
+def test_native_delivery(monkeypatch, tmp_path):
+    from games import model3d_webapp
+    monkeypatch.setattr(model3d_webapp, "STORE", model3d_webapp.ModelStore(tmp_path))
     file = gigachat_3d.Model3D(gigachat_3d.FBX_HEADER + b"example", "GigaChat-2", {})
     monkeypatch.setattr(model3d, "generate_model", AsyncMock(return_value=file))
     status = SimpleNamespace(delete=AsyncMock(), edit_text=AsyncMock())
@@ -36,6 +38,8 @@ def test_native_delivery(monkeypatch):
     asyncio.run(model3d.send_model(message, "жаба"))
     message.reply_document.assert_awaited_once()
     assert message.reply_document.call_args.args[0].filename == "upupa-model.fbx"
+    button = message.reply_document.call_args.kwargs["reply_markup"].inline_keyboard[0][0]
+    assert "?startapp=model3d_" in button.url
     status.delete.assert_awaited_once()
 
 
