@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
-import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -24,7 +23,6 @@ MAX_RESULT_CHARS = 4500
 class ToolSpec:
     name: str
     description: str
-    pattern: str
     argument: str | None = None
     direct: bool = False
     group_only: bool = False
@@ -33,7 +31,16 @@ class ToolSpec:
         properties = {}
         if self.argument:
             properties[self.argument] = {
-                "type": "string", "description": "Конкретный запрос или параметр из обращения пользователя",
+                "type": "string", "description": {
+                    "prompt": "Полное описание требуемого результата, без обращения к боту",
+                    "city": "Название города из запроса",
+                    "query": "Тема или поисковый запрос, без лишних слов",
+                    "target": "Точное название или номер государства, указанные пользователем",
+                    "text": "Точный текст для озвучивания",
+                    "sign": "Английский ключ знака зодиака",
+                    "question": "Краткий нейтральный уточняющий вопрос",
+                    "level": "Один из уровней pro, max, ultra",
+                }.get(self.argument, "Конкретный параметр из обращения пользователя"),
             }
         return {
             "name": self.name, "description": self.description,
@@ -51,65 +58,53 @@ class ToolSpec:
             limit = 500 if self.direct else 200
             if not isinstance(value, str) or not value.strip() or len(value) > limit:
                 raise ValueError("Invalid argument length/type")
-            return {self.argument: value.strip()}
+            value = value.strip()
+            if self.argument == "level" and value not in {"pro", "max", "ultra"}:
+                raise ValueError("Invalid planning level")
+            return {self.argument: value}
         return {}
 
 
 TOOLS = (
-    ToolSpec("get_weather", "Текущая измеренная погода в конкретном городе", r"погод|температур|градус", "city"),
-    ToolSpec("get_weather_forecast", "Прогноз погоды по дням в городе", r"погод|прогноз|температур", "city"),
-    ToolSpec("get_holidays", "Сегодняшние праздники из календаря", r"праздник|праздну"),
-    ToolSpec("search_web", "Поиск публичной информации в интернете, новости и фактчекинг; не искать внутренние данные чата", r"новост|интернет|загугл|погугл|фактчек|проверь|что происходит в мире|курс валют", "query"),
-    ToolSpec("search_chat_history", "Найти сообщения только текущего чата по теме, не отправлять их в интернет", r"истори[ию]|архив|обсужда|говорил|писал|сообщени|цитат|вспомн|мем|срач", "query", group_only=True),
-    ToolSpec("recent_chat_history", "Последние 40 доступных сообщений текущего чата, для краткой сводки", r"чобыло|пропустил|пропустила|сводк|что было|что происходило|срач|итог", group_only=True),
-    ToolSpec("chat_activity", "Статистика числа сообщений участников текущего чата за последние 24 часа", r"статистик|активн|флуд|больше всех|сколько.*сообщен|лидер|писал", group_only=True),
-    ToolSpec("my_statistics", "Накопленная статистика только инициатора в текущем чате", r"статистик|сколько.*я|мой ранг|мои сообщени", group_only=True),
-    ToolSpec("chat_lexicon", "Частотные слова текущего чата", r"лексикон|словечк|част.*слов|материт|слов[ао]", group_only=True),
-    ToolSpec("my_lexicon", "Частотные слова инициатора в текущем чате (ограниченная выборка)", r"лексикон|мои слов|мой стиль|как я пишу", group_only=True),
-    ToolSpec("get_chronicle", "Недавние значимые события из Летописи текущего чата", r"летопис|зал славы|хроник|событи|мем|итог", group_only=True),
-    ToolSpec("get_social_graph", "Сильнейшие связи по наблюдаемым взаимодействиям участников за 30 дней", r"соцграф|отношени|связ[ьи]|фракци|сблиз|центров|кто с кем|досье", group_only=True),
-    ToolSpec("get_world_profile", "Публичный игровой профиль текущего государства, его союзы и войны; только чтение", r"государств|дипломат|союз|войн|мира упупы|авторитет|санкци", group_only=True),
-    ToolSpec("get_birthdays", "Дни рождения, сохранённые в текущем чате", r"дн[ияиь] рожден|день рожден|именинник|др\b", group_only=True),
-    ToolSpec("get_court_cases", "Судебная практика текущего чата (последние решения)", r"суд|вердикт|рассуд|решени.*спор", group_only=True),
-    ToolSpec("dnd_status", "Текущее публичное состояние партии DnD, без выполнения ходов", r"днд|dnd|партия|квест|герой|инвентар", group_only=True),
-    ToolSpec("dnd_inventory", "Инвентарь только инициатора в текущем DnD", r"инвентар|мои вещи|мой герой", group_only=True),
-    ToolSpec("generate_image", "Создать одно новое изображение по явной просьбе пользователя, не редактировать вложение", r"(нарисуй|сгенерируй|создай|сделай).{0,70}(картин|изображен|иллюстрац|портрет|обложк)|нарисуй", "prompt", direct=True),
-    ToolSpec("speak_text", "Озвучить указанный пользователем текст, без генерации нового содержания", r"озвучь|прочитай вслух|произнеси", "text", direct=True),
-    ToolSpec("radio_episode", "Записать стандартный выпуск Радио Упупы о недавней истории этого чата", r"(сделай|запиши|подготовь|включи).{0,50}(радио|выпуск радио)", direct=True, group_only=True),
+    ToolSpec("get_weather", "Текущая измеренная погода в конкретном городе", "city"),
+    ToolSpec("get_weather_forecast", "Прогноз погоды по дням в городе", "city"),
+    ToolSpec("get_holidays", "Сегодняшние праздники из календаря"),
+    ToolSpec("search_web", "Поиск публичной информации в интернете, новости и фактчекинг; не искать внутренние данные чата", "query"),
+    ToolSpec("search_chat_history", "Найти сообщения только текущего чата по теме, не отправлять их в интернет", "query", group_only=True),
+    ToolSpec("recent_chat_history", "Последние 40 доступных сообщений текущего чата, для краткой сводки", group_only=True),
+    ToolSpec("chat_activity", "Статистика числа сообщений участников текущего чата за последние 24 часа", group_only=True),
+    ToolSpec("my_statistics", "Накопленная статистика только инициатора в текущем чате", group_only=True),
+    ToolSpec("chat_lexicon", "Частотные слова текущего чата", group_only=True),
+    ToolSpec("my_lexicon", "Частотные слова инициатора в текущем чате (ограниченная выборка)", group_only=True),
+    ToolSpec("get_chronicle", "Недавние значимые события из Летописи текущего чата", group_only=True),
+    ToolSpec("get_social_graph", "Сильнейшие связи по наблюдаемым взаимодействиям участников за 30 дней", group_only=True),
+    ToolSpec("get_world_profile", "Публичный игровой профиль текущего государства, его союзы и войны; только чтение", group_only=True),
+    ToolSpec("get_birthdays", "Дни рождения, сохранённые в текущем чате", group_only=True),
+    ToolSpec("get_court_cases", "Судебная практика текущего чата (последние решения)", group_only=True),
+    ToolSpec("dnd_status", "Текущее публичное состояние партии DnD, без выполнения ходов", group_only=True),
+    ToolSpec("dnd_inventory", "Инвентарь только инициатора в текущем DnD", group_only=True),
+    ToolSpec("generate_image", "Нарисовать новое изображение по описанию, включая иллюстрации, портреты и вымышленные сцены. Не искать готовые фото, не редактировать вложение. prompt — полное описание желаемого изображения, сохрани детали и надписи пользователя", "prompt", direct=True),
+    ToolSpec("find_image", "Найти готовое публичное изображение в интернете, не рисовать. query — только публичный поисковый запрос пользователя", "query", direct=True),
+    ToolSpec("find_gif", "Найти готовую публичную GIF-анимацию в интернете, не генерировать видео. query — публичная тема", "query", direct=True),
+    ToolSpec("get_horoscope", "Развлекательный гороскоп из текущей ленты по одному знаку зодиака; sign — английский ключ знака, например aries, taurus, gemini, cancer, leo, virgo, libra, scorpio, sagittarius, capricorn, aquarius, pisces", "sign"),
+    ToolSpec("speak_text", "Озвучить указанный пользователем текст, без генерации нового содержания", "text", direct=True),
+    ToolSpec("radio_episode", "Записать стандартный выпуск Радио Упупы о недавней истории этого чата", direct=True, group_only=True),
 )
 # The existing comic service owns history -> script -> four images -> collage.
 # This is one terminal action, not an arbitrary sequence of read/write tools.
 COMIC_TOOL = ToolSpec(
     "generate_chat_comic",
-    "Создать штатный комикс из четырёх панелей по последним 12 часам текущего чата",
-    r"комикс", direct=True, group_only=True,
+    "Нарисовать комикс по реальным событиям и переписке текущего чата за последние 12 часов: сценарий, четыре панели и подписи. Без аргументов. Не использовать для вымышленных сюжетов или другого периода",
+    direct=True, group_only=True,
 )
-_COMIC_REQUEST = re.compile(
-    r"^\s*(?:(?:упупа|пися)[\s,!:]+)?"
-    r"(?:(?:а\s+)?(?:ты\s+)?(?:можешь|можно|давай)\s+)?"
-    r"(?:пожалуйста[\s,]+)?"
-    r"(?:нарисуй|нарисовать|рисуй|рисовать|сделай|сделать|создай|создать|"
-    r"сгенерируй|сгенерировать)\s+(?:нам\s+)?комикс"
-    r"(?:\s+(?:по\s+(?:чату|истории\s+чата|переписке)|про\s+(?:нас|чат)|"
-    r"о\s+событиях\s+чата|за\s+последние\s+12\s+часов))?"
-    r"(?:[\s,]+пожалуйста)?[\s.!?]*$", re.I,
-)
-
-
-def is_chat_comic_request(text: str) -> bool:
-    """Only explicit standalone requests for the standard chat comic."""
-    return bool(_COMIC_REQUEST.fullmatch(text))
-
-
 MODEL3D_TOOL = ToolSpec(
-    "generate_3d_model", "Создать 3D-модель FBX по явному текстовому описанию",
-    r"(?:создай|сгенерируй|сделай|смоделируй|нарисуй|построй).{0,45}(?:3\s*d|3д|3-д|тр[её]хмерн|объ[её]мн.{0,10}модел)|смоделируй",
+    "generate_3d_model", "Создать трёхмерную модель FBX (файл, не изображение) по текстовому описанию объекта",
     "prompt", direct=True,
 )
 DIPLOMACY_TOOLS = tuple(
     ToolSpec("world_" + action, "Мир Упупы (игра): " + label + ". Только подготовить подтверждение; target — точное название или номер государства",
-             pattern, "target", direct=True, group_only=True)
-    for action, (label, pattern) in DIPLOMACY_ACTIONS.items()
+             "target", direct=True, group_only=True)
+    for action, (label, _legacy_pattern) in DIPLOMACY_ACTIONS.items()
 )
 REGISTRY = {tool.name: tool for tool in (*TOOLS, *DIPLOMACY_TOOLS, MODEL3D_TOOL, COMIC_TOOL)}
 
@@ -119,30 +114,21 @@ def model3d_available() -> bool:
     return importlib.util.find_spec("features.model3d") is not None
 
 
-def select_tools(text: str, group: bool, media: bool = True) -> tuple[ToolSpec, ...]:
-    """Shortlist by local cues, no extra LLM classifier or full tool catalog."""
-    if is_chat_comic_request(text):
-        return (COMIC_TOOL,) if group and media else ()
-    diplomacy = tuple(t for t in DIPLOMACY_TOOLS if group and re.search(t.pattern, text, re.I))
-    if diplomacy:
-        # Diplomatic operations have their own confirmation and may never be
-        # grouped with unrelated read or media operations.
-        return diplomacy if len(diplomacy) == 1 else ()
-    if media and model3d_available() and re.search(MODEL3D_TOOL.pattern, text, re.I):
-        return (MODEL3D_TOOL,)
-    selected = tuple(
-        tool for tool in TOOLS if (group or not tool.group_only)
-        and (media or not tool.direct) and re.search(tool.pattern, text, re.I)
-    )
-    # A direct media tool must never be smuggled into a read/compose task.
-    # Compound media tasks remain native until artifact/dependency support lands.
-    direct = tuple(t for t in selected if t.direct)
-    reads = tuple(t for t in selected if not t.direct)
-    if direct and reads:
-        return ()
-    if len(direct) > 1:
-        return ()
-    return selected
+DIALOGUE_TOOL = ToolSpec("respond_in_dialogue", "Обычная беседа, вопрос на общие знания, шутка или просьба написать текст, не требующая внешних данных или действий. Не выбирать вместо доступного инструмента.")
+CLARIFY_TOOL = ToolSpec("request_clarification", "Попросить недостающий обязательный параметр или уточнить неоднозначное намерение. question — один короткий вопрос", "question")
+UNSUPPORTED_TOOL = ToolSpec("unsupported_action", "Пользователь явно просит действие, которое ни один доступный инструмент не умеет выполнять, либо требует недоступный период или комбинацию. Не выбирать если есть подходящая функция.")
+ESCALATE_TOOL = ToolSpec("escalate_planning", "Передать сложное планирование более сильной модели до любых действий: pro — сложная неоднозначная задача, max — многошаговый анализ, ultra — несколько независимых источников и параллельные вызовы. Не повышать ради простого рисунка, комикса или одиночного поиска.", "level")
+CONTROL_NAMES = frozenset(t.name for t in (DIALOGUE_TOOL, CLARIFY_TOOL, UNSUPPORTED_TOOL, ESCALATE_TOOL))
+
+
+def available_tools(group: bool, media: bool = True, expert: bool = False) -> tuple[ToolSpec, ...]:
+    """Availability and authorization only; never filter by user wording."""
+    tools = (*TOOLS, *DIPLOMACY_TOOLS, COMIC_TOOL, MODEL3D_TOOL)
+    actions = tuple(t for t in tools if (group or not t.group_only)
+                    and (media or not t.direct)
+                    and (t.name != MODEL3D_TOOL.name or model3d_available()))
+    return (*actions, DIALOGUE_TOOL, CLARIFY_TOOL, UNSUPPORTED_TOOL,
+            *((ESCALATE_TOOL,) if expert else ()))
 
 
 def _compact(value: Any) -> str:
@@ -166,6 +152,10 @@ async def execute_read(name: str, arguments: dict, message) -> str:
         from services.holidays import fetch_today_holidays
         value = [{"title": h.title, "description": h.description[:180], "url": h.url}
                  for h in (await fetch_today_holidays())[:15]]
+    elif name == "get_horoscope":
+        from services.horoscope import get_forecasts
+        forecast = (await get_forecasts()).get(arguments["sign"].lower())
+        value = forecast.plain_text if forecast else "Гороскоп для этого знака недоступен."
     elif name == "search_web":
         from services.web_context import get_web_context
         value = await get_web_context(arguments["query"]) or "Поиск не вернул данных."
@@ -286,6 +276,17 @@ async def execute_direct(name: str, arguments: dict, message) -> None:
         await send_model(message, arguments["prompt"])
     elif name == "generate_image":
         await _image(message, arguments["prompt"])
+    elif name in {"find_image", "find_gif"}:
+        from services.search import (
+            process_image_search, process_gif_search,
+            save_and_send_searched_image, save_and_send_gif,
+        )
+        search, send = (process_image_search, save_and_send_searched_image) if name == "find_image" else (process_gif_search, save_and_send_gif)
+        ok, _, data = await search(arguments["query"])
+        if ok and data:
+            await send(message, data)
+        else:
+            await message.reply("Не удалось найти файл.")
     elif name == "speak_text":
         await _speech(message, arguments["text"])
     elif name == "radio_episode":
