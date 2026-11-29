@@ -59,9 +59,36 @@ def test_download_contract(monkeypatch):
     def get(url, **kwargs):
         assert url.endswith(f"/files/{uid}/content")
         assert kwargs["stream"]
+        assert kwargs["headers"]["Accept"] == "application/fbx"
         return Response()
     monkeypatch.setattr(gigachat_3d.requests, "post", post)
     monkeypatch.setattr(gigachat_3d.requests, "get", get)
     result = gigachat_3d._generate_sync("шар")
     assert result.data == data
     assert result.usage["total_tokens"] == 10
+
+
+def test_tls_error_reports_oauth_stage(monkeypatch):
+    def fail():
+        raise gigachat_3d.requests.exceptions.SSLError("private transport detail")
+    monkeypatch.setattr(gigachat_3d, "_token", fail)
+    with pytest.raises(gigachat_3d.Model3DError, match="oauth: TLS certificate verification failed") as info:
+        gigachat_3d._generate_sync("шар")
+    assert "private transport detail" not in str(info.value)
+
+
+def test_ca_override_and_system_bundle(monkeypatch):
+    for key in ("UPUPA_GIGACHAT_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(gigachat_3d.os.path, "isfile", lambda path: True)
+    assert gigachat_3d._verify() == "/etc/ssl/certs/ca-certificates.crt"
+    monkeypatch.setenv("UPUPA_GIGACHAT_CA_BUNDLE", "/trusted/custom.pem")
+    assert gigachat_3d._verify() == "/trusted/custom.pem"
+
+
+def test_http_error_without_response_body():
+    response = gigachat_3d.requests.Response()
+    response.status_code = 403
+    with pytest.raises(gigachat_3d.Model3DError, match="download: HTTP 403"):
+        with gigachat_3d._stage("download"):
+            raise gigachat_3d.requests.exceptions.HTTPError("private response", response=response)
