@@ -18,6 +18,7 @@ from aiogram.types import BufferedInputFile
 from PIL import Image, ImageDraw, ImageFont
 
 from core.paths import USER_MESSAGES_LOG_PATH as LOG_FILE
+from core.inflight import single_flight
 from AI.summarize import _get_chat_messages, _generate_with_active_model
 
 COMIC_HOURS = 12
@@ -145,6 +146,7 @@ def _compose_comic(images: list, captions: list[str]) -> bytes:
     return buf.getvalue()
 
 
+@single_flight("comic", per="chat", busy_text="Комикс для этого чата уже рисуется, дождитесь результата.")
 async def process_comic_command(message: types.Message):
     chat_id = str(message.chat.id)
     status = await message.reply("Рисую комикс про вас... это надолго, материала много.")

@@ -77,6 +77,30 @@ TOOLS = (
     ToolSpec("speak_text", "Озвучить указанный пользователем текст, без генерации нового содержания", r"озвучь|прочитай вслух|произнеси", "text", direct=True),
     ToolSpec("radio_episode", "Записать стандартный выпуск Радио Упупы о недавней истории этого чата", r"(сделай|запиши|подготовь|включи).{0,50}(радио|выпуск радио)", direct=True, group_only=True),
 )
+# The existing comic service owns history -> script -> four images -> collage.
+# This is one terminal action, not an arbitrary sequence of read/write tools.
+COMIC_TOOL = ToolSpec(
+    "generate_chat_comic",
+    "Создать штатный комикс из четырёх панелей по последним 12 часам текущего чата",
+    r"комикс", direct=True, group_only=True,
+)
+_COMIC_REQUEST = re.compile(
+    r"^\s*(?:(?:упупа|пися)[\s,!:]+)?"
+    r"(?:(?:а\s+)?(?:ты\s+)?(?:можешь|можно|давай)\s+)?"
+    r"(?:пожалуйста[\s,]+)?"
+    r"(?:нарисуй|нарисовать|рисуй|рисовать|сделай|сделать|создай|создать|"
+    r"сгенерируй|сгенерировать)\s+(?:нам\s+)?комикс"
+    r"(?:\s+(?:по\s+(?:чату|истории\s+чата|переписке)|про\s+(?:нас|чат)|"
+    r"о\s+событиях\s+чата|за\s+последние\s+12\s+часов))?"
+    r"(?:[\s,]+пожалуйста)?[\s.!?]*$", re.I,
+)
+
+
+def is_chat_comic_request(text: str) -> bool:
+    """Only explicit standalone requests for the standard chat comic."""
+    return bool(_COMIC_REQUEST.fullmatch(text))
+
+
 MODEL3D_TOOL = ToolSpec(
     "generate_3d_model", "Создать 3D-модель FBX по явному текстовому описанию",
     r"(?:создай|сгенерируй|сделай|смоделируй|нарисуй|построй).{0,45}(?:3\s*d|3д|3-д|тр[её]хмерн|объ[её]мн.{0,10}модел)|смоделируй",
@@ -87,7 +111,7 @@ DIPLOMACY_TOOLS = tuple(
              pattern, "target", direct=True, group_only=True)
     for action, (label, pattern) in DIPLOMACY_ACTIONS.items()
 )
-REGISTRY = {tool.name: tool for tool in (*TOOLS, *DIPLOMACY_TOOLS, MODEL3D_TOOL)}
+REGISTRY = {tool.name: tool for tool in (*TOOLS, *DIPLOMACY_TOOLS, MODEL3D_TOOL, COMIC_TOOL)}
 
 
 def model3d_available() -> bool:
@@ -97,6 +121,8 @@ def model3d_available() -> bool:
 
 def select_tools(text: str, group: bool, media: bool = True) -> tuple[ToolSpec, ...]:
     """Shortlist by local cues, no extra LLM classifier or full tool catalog."""
+    if is_chat_comic_request(text):
+        return (COMIC_TOOL,) if group and media else ()
     diplomacy = tuple(t for t in DIPLOMACY_TOOLS if group and re.search(t.pattern, text, re.I))
     if diplomacy:
         # Diplomatic operations have their own confirmation and may never be
@@ -244,7 +270,13 @@ async def _radio(message) -> None:
 
 
 async def execute_direct(name: str, arguments: dict, message) -> None:
-    if name.startswith("world_") and name.removeprefix("world_") in DIPLOMACY_ACTIONS:
+    if name == "generate_chat_comic":
+        from AI.comic import process_comic_command
+        from core.settings import BLOCKED_USERS
+        if message.chat.type not in ("group", "supergroup") or not message.from_user or message.from_user.id in BLOCKED_USERS:
+            return
+        await process_comic_command(message)
+    elif name.startswith("world_") and name.removeprefix("world_") in DIPLOMACY_ACTIONS:
         # Transport adapter: real message, real confirmation callback, no
         # fabricated Telegram updates and no direct state mutation by LLM.
         from handlers.world_interactions import prepare_agent_diplomacy

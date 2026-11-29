@@ -39,3 +39,7 @@ Diplomacy: 11 штатных действий Мира Упупы — союз, 
 - https://developers.sber.ru/docs/ru/gigachat/api/reference/rest/post-chat-v-2
 - https://developers.sber.ru/docs/ru/gigachat/guides/functions/generating-arguments-for-custom-functions
 - https://github.com/ai-forever/gigachat/blob/main/examples/tools/parallel_function_calling_roundtrip.py
+
+## Комикс по чату
+
+`упупа рисуй комикс` и `упупа а можешь нарисовать комикс по чату` автоматически вызывают `generate_chat_comic` — штатный сервис AI/comic.py (12 часов переписки, четыре панели). Это локальный детерминированный маршрут агента для однозначного запроса без параметров: отдельный Function Calling не нужен, не тратится слот планировщика. Нативная команда `комикс` сохраняется, обе используют общий single-flight на чат. Произвольный период и цепочки с другими действиями не добавлены. В логе `[agent] ... model=local ... tool=generate_chat_comic`. При выборе модели без вызова terminal-инструмента выводится сообщение о невозможности выбрать инструмент, а не произвольный отказ персонажа.
