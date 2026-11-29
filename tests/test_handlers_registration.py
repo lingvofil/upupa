@@ -1,7 +1,7 @@
 """Регрессия этапа 3: состав и порядок регистрации хэндлеров контролируются явно."""
 from tests import test_smoke_imports  # noqa: F401  (env + моки)
 
-EXPECTED_TOTAL_HANDLERS = 202  # Добавлена команда «сасулька».
+EXPECTED_TOTAL_HANDLERS = 203  # Добавлена команда «модель» (3D FBX).
 
 
 def _count_handlers(router):
