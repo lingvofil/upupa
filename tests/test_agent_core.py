@@ -136,3 +136,63 @@ def test_diplomacy_shortlist_and_3d_availability(monkeypatch):
     assert [t.name for t in agent_tools.select_tools("Упупа, создай 3D-модель жабы", True)] == ["generate_3d_model"]
     monkeypatch.setattr(agent_tools, "model3d_available", lambda: False)
     assert not any(t.name == "generate_3d_model" for t in agent_tools.select_tools("создай 3D-модель жабы", True))
+
+
+@pytest.mark.parametrize("text", [
+    "упупа а можешь нарисовать комикс по чату",
+    "упупа рисуй комикс",
+    "Упупа, нарисуй комикс по истории чата!",
+    "сделай комикс про нас",
+    "Упупа, нарисуй комикс за последние 12 часов",
+])
+def test_comic_shortlist(text):
+    assert [t.name for t in agent_tools.select_tools(text, True)] == ["generate_chat_comic"]
+    assert not agent_tools.select_tools(text, True, media=False)
+    assert not agent_tools.select_tools(text, False)
+
+
+@pytest.mark.parametrize("text", [
+    "упупа не рисуй комикс",
+    "упупа зачем ты рисуешь комикс?",
+    "упупа нарисуй комикс за прошлый год",
+    "упупа нарисуй комикс про жабу",
+    "упупа рисуй комикс и отправь всем",
+])
+def test_comic_local_route_is_narrow(text):
+    assert not agent_tools.is_chat_comic_request(text)
+    assert not any(t.name == "generate_chat_comic" for t in agent_tools.select_tools(text, True))
+
+
+def test_comic_dispatch_without_planner(monkeypatch):
+    from unittest.mock import AsyncMock
+    message = SimpleNamespace(chat=SimpleNamespace(id=123, type="group"), from_user=SimpleNamespace(id=7))
+    text = "упупа а можешь нарисовать комикс по чату"
+    planner = AsyncMock(side_effect=AssertionError("planner must not run"))
+    execute = AsyncMock()
+    monkeypatch.setattr(agent_core, "_plan", planner)
+    monkeypatch.setattr(agent_core, "execute_direct", execute)
+    result = asyncio.run(agent_core._execute(message, text, agent_tools.select_tools(text, True)))
+    assert result.delivered
+    planner.assert_not_awaited()
+    execute.assert_awaited_once_with("generate_chat_comic", {}, message)
+
+
+def test_comic_calls_native_service(monkeypatch):
+    from unittest.mock import AsyncMock
+    from AI import comic
+    service = AsyncMock()
+    monkeypatch.setattr(comic, "process_comic_command", service)
+    message = SimpleNamespace(chat=SimpleNamespace(id=123, type="group"), from_user=SimpleNamespace(id=7))
+    asyncio.run(agent_tools.execute_direct("generate_chat_comic", {}, message))
+    service.assert_awaited_once_with(message)
+
+
+def test_media_no_call_returns_honest_status(monkeypatch):
+    from unittest.mock import AsyncMock
+    message = SimpleNamespace(chat=SimpleNamespace(id=123, type="group"), from_user=SimpleNamespace(id=7), reply=AsyncMock())
+    plan = decode_response(LITE, {"choices": [{"finish_reason": "stop", "message": {"content": "text only"}}]})
+    monkeypatch.setattr(agent_core, "_plan", AsyncMock(return_value=plan))
+    text = "нарисуй жабу"
+    result = asyncio.run(agent_core._execute(message, text, agent_tools.select_tools(text, True)))
+    assert result.delivered
+    message.reply.assert_awaited_once()

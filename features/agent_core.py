@@ -9,7 +9,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass
 
-from core.settings import GIGACHAT_API_KEY, SPECIAL_CHAT_ID
+from core.settings import BLOCKED_USERS, GIGACHAT_API_KEY, SPECIAL_CHAT_ID
 from core.state import chat_settings
 from features.agent_tools import ToolSpec, select_tools, execute_read, execute_direct
 from infrastructure.ai.execution import ai_feature_context
@@ -148,6 +148,20 @@ async def _read(tool: ToolSpec, args: dict, message, semaphore: asyncio.Semaphor
 
 
 async def _execute(message, text: str, tools: tuple[ToolSpec, ...]) -> AgentOutcome:
+    # The explicit chat-comic request has no arguments to infer. Avoid another
+    # GigaChat planner slot, especially while image jobs are queued. This is
+    # a deterministic agent route before (not after a rejection by) the LLM.
+    if len(tools) == 1 and tools[0].name == "generate_chat_comic":
+        from features.agent_tools import is_chat_comic_request
+        if is_chat_comic_request(text):
+            logger.info("[agent] route chat=%s model=local tools=1 tool=generate_chat_comic", message.chat.id)
+            try:
+                with ai_feature_context("агент: generate_chat_comic"):
+                    await execute_direct("generate_chat_comic", {}, message)
+            except Exception as exc:
+                logger.warning("[agent] comic failed type=%s", type(exc).__name__)
+                await message.reply("Не удалось создать комикс. Подробности в журнале.")
+            return AgentOutcome(delivered=True)
     lookup = {tool.name: tool for tool in tools}
     schemas = [tool.schema() for tool in tools]
     chain = model_chain(message.chat.id, text, tools, await _recent_usage() if message.chat.id == SPECIAL_CHAT_ID else None)
@@ -233,6 +247,12 @@ async def _execute(message, text: str, tools: tuple[ToolSpec, ...]) -> AgentOutc
             logger.warning("[agent] continuation failed model=%s type=%s", model, type(exc).__name__)
             break
     if not results:
+        logger.info("[agent] no tool result model=%s offered=%s", model, ",".join(lookup))
+        if tools and all(t.direct for t in tools):
+            # Do not let the persona claim the bot has no media capability or
+            # that a file was created when the planner simply made no call.
+            await message.reply("Не удалось выбрать нужный инструмент. Попробуй уточнить запрос.")
+            return AgentOutcome(delivered=True)
         return AgentOutcome()
     payload = json.dumps(results, ensure_ascii=False)[:MAX_CONTEXT_CHARS]
     return AgentOutcome(context=(
@@ -246,7 +266,7 @@ async def _execute(message, text: str, tools: tuple[ToolSpec, ...]) -> AgentOutc
 
 async def maybe_run_agent(message) -> AgentOutcome | None:
     sender = getattr(message, "from_user", None)
-    if not sender or sender.is_bot or getattr(message, "sender_chat", None):
+    if not sender or sender.is_bot or sender.id in BLOCKED_USERS or getattr(message, "sender_chat", None):
         return None
     chat_id = int(message.chat.id)
     if not enabled(chat_id):
