@@ -525,6 +525,7 @@ async def handle_bot_conversation(
     generate_response_func: GenerateResponseCallable | None = None,
     needs_web_search_func: NeedsWebSearchCallable | None = None,
     get_web_context_func: GetWebContextCallable | None = None,
+    agent_context: str = "",
 ) -> str:
     """Handle one direct dialogue message.
 
@@ -604,7 +605,7 @@ async def handle_bot_conversation(
         current_settings.get("active_model", "gemini") == "history"
         and not is_pleading
     )
-    if not uses_history and should_search(user_input):
+    if not agent_context and not uses_history and should_search(user_input):
         try:
             web_context = await fetch_web_context(user_input)
             if web_context:
@@ -645,6 +646,7 @@ async def handle_bot_conversation(
         f"{additional_context}"
         f"{repetition_guard}"
         f"{web_context}\n"
+        f"{agent_context}\n"
         f"{reply_context_block}"
         f"Это текущий диалог в групповом чате. Твоя задача — органично его продолжить от лица '{prompt_name}'.\n"
         f"Вот история диалога:\n{chat_history_formatted}\n"

@@ -234,7 +234,16 @@ async def process_general_dialog_message(message: Message) -> None:
             return
         user_first_name = sender.first_name or "Пользователь"
         await bot.send_chat_action(chat_id=chat_id, action="typing")
-        response = await handle_bot_conversation(message, user_first_name)
+        # Existing command/active game routers and serious replies retain priority.
+        from features.agent_core import maybe_run_agent
+
+        agent = None if sender.is_bot else await maybe_run_agent(message)
+        if agent is not None and agent.delivered:
+            return
+        if agent is not None and agent.context:
+            response = await handle_bot_conversation(message, user_first_name, agent_context=agent.context)
+        else:
+            response = await handle_bot_conversation(message, user_first_name)
         await send_dialog_response(
             message,
             response,
