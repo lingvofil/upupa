@@ -378,7 +378,9 @@ def test_agent_unavailable_reuses_regular_dialogue_once(monkeypatch):
     monkeypatch.setattr(agent_core, "BLOCKED_USERS", set())
     monkeypatch.setattr(agent_core, "_seen", OrderedDict())
     monkeypatch.setattr(agent_core, "_active", set())
-    planner = AsyncMock(side_effect=AIQueueTimeoutError("queue busy"))
+    intent = AsyncMock(side_effect=AIQueueTimeoutError("queue busy"))
+    planner = AsyncMock()
+    monkeypatch.setattr(agent_core, "request_intent", intent)
     monkeypatch.setattr(agent_core, "_plan", planner)
     conversation = AsyncMock(return_value="Обычный ответ")
     monkeypatch.setattr(pipeline, "handle_bot_conversation", conversation)
@@ -387,7 +389,8 @@ def test_agent_unavailable_reuses_regular_dialogue_once(monkeypatch):
 
     asyncio.run(pipeline.process_general_dialog_message(message))
 
-    planner.assert_awaited_once()
+    intent.assert_awaited_once()
+    planner.assert_not_awaited()
     conversation.assert_awaited_once_with(message, message.from_user.first_name)
     assert replies == ["Обычный ответ"]
     assert not agent_core._active

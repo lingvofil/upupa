@@ -15,7 +15,7 @@ from features.agent_tools import ToolSpec, CONTROL_NAMES, available_tools, execu
 from features.agent_attachments import planner_request, resolve_attachment
 from infrastructure.ai.execution import ai_feature_context
 from infrastructure.ai.gigachat_agent import (
-    BLOCKED_REASONS, LITE, PRO, MAX, ULTRA, ToolCall, initial_messages, append_receipts, request_plan,
+    BLOCKED_REASONS, LITE, PRO, MAX, ULTRA, ToolCall, initial_messages, append_receipts, request_intent, request_plan,
 )
 
 logger = logging.getLogger(__name__)
@@ -46,6 +46,30 @@ SYSTEM = (
     "После квитанций не повторяй вызовы; если больше данных не нужно, заверши план. "
     "Не используй сведения чата для внешнего поиска."
 )
+INTENT_SCHEMA = {
+    "name": "choose_intent",
+    "description": (
+        "Выбери только маршрут для текущей реплики. dialogue: беседа, создание или "
+        "редактура текста, вопросы к общим знаниям, обсуждение возможностей без просьбы "
+        "что-то выполнить. action: просьба что-то сделать или получить данные из внешнего "
+        "источника, чата или игры. Это включает создание и поиск медиа, озвучку, свежие "
+        "сведения, погоду, запросы к истории чата, игровые действия и вопросы о настоящем "
+        "вложении, указанном в фактах Telegram. Косвенная просьба тоже действие. Если "
+        "неясно, требуется ли инструмент, выбери action для подробного разбора."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {"intent": {"type": "string", "enum": ["dialogue", "action"]}},
+        "required": ["intent"],
+    },
+    "few_shot_examples": [
+        {"request": "Расскажи историю про удода", "params": {"intent": "dialogue"}},
+        {"request": "Не рисуй, объясни, как это устроено", "params": {"intent": "dialogue"}},
+        {"request": "Хочу увидеть удода в доспехах", "params": {"intent": "action"}},
+        {"request": "Можешь сделать комикс по чату?", "params": {"intent": "action"}},
+        {"request": "Что тут смешного? Контекст Telegram: фото в реплае", "params": {"intent": "action"}},
+    ],
+}
 _active: set[tuple[int, int]] = set()
 _seen: OrderedDict[tuple[int, int], None] = OrderedDict()
 _budget_cache: tuple[float, dict[str, int]] = (0.0, {})
@@ -121,6 +145,26 @@ def _remember(key: tuple[int, int]) -> None:
 async def _plan(model, messages, schemas, force_function=None):
     with ai_feature_context("агент: планирование"):
         return await asyncio.to_thread(request_plan, model, messages, schemas, force_function)
+
+
+async def _intent(message, text: str) -> str:
+    messages = initial_messages(
+        LITE, "Определи намерение пользователя через choose_intent.",
+        planner_request(text, message),
+    )
+    with ai_feature_context("агент: намерение"):
+        response = await request_intent(messages, INTENT_SCHEMA)
+    if response.finish_reason in BLOCKED_REASONS:
+        logger.info("[agent] intent rejected model=%s reason=%s", LITE, response.finish_reason)
+        return "blocked"
+    if len(response.calls) == 1:
+        call = response.calls[0]
+        if call.name == INTENT_SCHEMA["name"]:
+            if call.arguments == {"intent": "dialogue"}:
+                return "dialogue"
+            if call.arguments == {"intent": "action"}:
+                return "action"
+    return "invalid"
 
 
 _ROUTE_NAME = "choose_action"
@@ -420,21 +464,33 @@ async def maybe_run_agent(message) -> AgentOutcome | None:
     text = (getattr(message, "text", None) or getattr(message, "caption", None) or "").strip()
     if not text or len(text) > 4000:
         return None
+    key = (chat_id, sender.id)
+    message_key = (chat_id, message.message_id)
+    if message_key in _seen:
+        return AgentOutcome(delivered=True)
+    _remember(message_key)
+    try:
+        intent = await _intent(message, text)
+    except Exception as exc:
+        return _dialogue_fallback(message, f"intent_unavailable:{type(exc).__name__}")
+    if intent == "invalid":
+        return _dialogue_fallback(message, "intent_invalid")
+    if intent == "blocked":
+        return await _failure(message, "Планирование не завершилось. Действие не выполнено.")
+    logger.info("[agent] fast intent=%s model=%s", intent, LITE)
+    if intent == "dialogue":
+        return AgentOutcome()
+
     group = message.chat.type in ("group", "supergroup")
     media = os.getenv("UPUPA_AGENT_MEDIA_ENABLED", "1").lower() in {"1", "true", "yes", "on"}
     tools = available_tools(group, media, expert=chat_id == int(SPECIAL_CHAT_ID),
                             has_attachment=resolve_attachment(message) is not None)
     if not tools:
         return None
-    key = (chat_id, sender.id)
-    message_key = (chat_id, message.message_id)
-    if message_key in _seen:
-        return AgentOutcome(delivered=True)
     if key in _active:
         await message.reply("Предыдущая агентная задача ещё выполняется.")
         return AgentOutcome(delivered=True)
     _active.add(key)
-    _remember(message_key)
     try:
         return await _execute(message, text, tools)
     except Exception as exc:
