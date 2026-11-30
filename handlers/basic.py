@@ -8,7 +8,7 @@ from aiogram import Router
 import logging
 from time import monotonic
 
-from aiogram import F, types
+from aiogram import Bot, F, types
 from aiogram.filters import CommandStart
 from core.loader import bot
 from core.settings import ADMIN_ID, BLOCKED_USERS, SASULKA_APP_LINK
@@ -22,6 +22,7 @@ from features.group_bans import is_group_banned, unban_group
 from features.interactive_settings import send_settings_menu, handle_settings_callback, send_help_menu, handle_help_callback
 from features.world.service import get_world_service
 from services.holidays import process_holidays_command as process_holidays_service
+from services.pidorenko import send_random_poem
 
 router = Router(name="basic")
 
@@ -108,6 +109,15 @@ async def process_clear_command(message: types.Message):
 @router.message(lambda message: message.text is not None and message.text.strip().lower() == "праздники" and message.from_user.id not in BLOCKED_USERS)
 async def holidays_command_handler(message: types.Message):
     await process_holidays_service(message)
+
+
+@router.message(lambda message: (
+    (message.text or "").strip().casefold() == "пидоренко"
+    and message.from_user is not None
+    and message.from_user.id not in BLOCKED_USERS
+))
+async def pidorenko_command_handler(message: types.Message, bot: Bot):
+    await send_random_poem(message, bot)
 
 # ================== БЛОК 5.2: СПРАВКА И НАСТРОЙКИ ==================
 
