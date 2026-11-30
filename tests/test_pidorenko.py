@@ -32,7 +32,7 @@ def test_preview_selects_original_poems_with_a_title_or_separator():
     assert poems[12] == "ВЕЧЕР\n\nПервая строка\nВторая & последняя"
 
 
-def test_command_sends_poem_text_and_original_link_to_the_current_topic(monkeypatch):
+def test_command_sends_only_poem_text_to_the_current_topic(monkeypatch):
     from tests import test_smoke_imports
     from handlers.basic import router
 
@@ -60,7 +60,7 @@ def test_command_sends_poem_text_and_original_link_to_the_current_topic(monkeypa
     assert request.reply_parameters.message_id == 42
     assert request.text == poem
     assert request.parse_mode is None
-    assert request.reply_markup.inline_keyboard[0][0].url == "https://t.me/pidorenko/15"
+    assert request.reply_markup is None
 
 
 def test_command_replies_when_feed_is_unavailable(monkeypatch):

@@ -4,7 +4,7 @@ import logging
 from random import choice
 
 import aiohttp
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import Message
 from bs4 import BeautifulSoup
 
 
@@ -54,10 +54,4 @@ async def send_random_poem(message: Message) -> None:
         await message.reply(_FAILURE_TEXT)
         return
 
-    post_id, poem = choice(list(poems.items()))
-    source = InlineKeyboardButton(text="Оригинал в @pidorenko", url=f"https://t.me/{_CHANNEL}/{post_id}")
-    await message.reply(
-        poem,
-        parse_mode=None,
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[source]]),
-    )
+    await message.reply(choice(list(poems.values())), parse_mode=None)
