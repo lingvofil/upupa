@@ -5,7 +5,7 @@ import asyncio
 import logging
 import re
 
-from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.inflight import single_flight
 from infrastructure.ai.execution import ai_feature
@@ -31,36 +31,22 @@ async def send_model(message, prompt: str) -> None:
     stage = "generation"
     try:
         model = await generate_model(prompt)
-        # A failed viewer publication never loses the successfully generated FBX.
-        markup = None
-        try:
-            from games.model3d_webapp import STORE, viewer_link
-            token = await asyncio.to_thread(STORE.save, model.data, message.chat.id, message.from_user.id)
-            markup = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(text="🧊 Открыть 3D-модель", url=viewer_link(token))
-            ]])
-        except Exception as exc:
-            logger.warning("[model3d] viewer publication failed type=%s", type(exc).__name__)
-        stage = "telegram_upload"
-        await message.reply_document(
-            BufferedInputFile(model.data, filename="upupa-model.fbx"),
-            caption=("3D-модель готова. Открой просмотрщик кнопкой ниже. Оригинал FBX — в этом сообщении. Ссылка действует 7 дней."
-                     if markup else "3D-модель · FBX. Просмотрщик пока недоступен, оригинал можно скачать."),
-            reply_markup=markup,
-            parse_mode=None,
-        )
+        stage = "viewer_publication"
+        from games.model3d_webapp import STORE, viewer_link
+
+        token = await asyncio.to_thread(STORE.save, model.data, message.chat.id, message.from_user.id)
+        markup = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="🧊 Открыть 3D-модель", url=viewer_link(token))
+        ]])
     except Exception as exc:
         detail = str(exc) if isinstance(exc, Model3DError) else type(exc).__name__
         logger.warning("[model3d] stage=%s error=%s", stage, detail)
         if isinstance(exc, Model3DError) and "TLS certificate" in detail:
             notice = "Не удалось подключиться к GigaChat: ошибка сертификата TLS. Сообщи администратору."
-        elif stage == "telegram_upload":
-            notice = "3D-модель создана, но Telegram не принял файл. Сообщи администратору."
+        elif stage == "viewer_publication":
+            notice = "3D-модель создана, но миниапп не смог её сохранить. Попробуй позже."
         else:
             notice = "Не удалось создать 3D-модель. Подробности записаны в журнал."
         await status.edit_text(notice)
         return
-    try:
-        await status.delete()
-    except Exception:
-        pass
+    await status.edit_text("3D-модель готова. Ссылка действует 7 дней.", reply_markup=markup)

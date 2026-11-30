@@ -32,18 +32,36 @@ def test_native_delivery(monkeypatch, tmp_path):
     monkeypatch.setattr(model3d_webapp, "STORE", model3d_webapp.ModelStore(tmp_path))
     file = gigachat_3d.Model3D(gigachat_3d.FBX_HEADER + b"example", "GigaChat-2", {})
     monkeypatch.setattr(model3d, "generate_model", AsyncMock(return_value=file))
-    status = SimpleNamespace(delete=AsyncMock(), edit_text=AsyncMock())
+    status = SimpleNamespace(edit_text=AsyncMock())
     message = SimpleNamespace(chat=SimpleNamespace(id=123), from_user=SimpleNamespace(id=1),
                               reply=AsyncMock(return_value=status), reply_document=AsyncMock())
     asyncio.run(model3d.send_model(message, "жаба"))
-    message.reply_document.assert_awaited_once()
-    assert message.reply_document.call_args.args[0].filename == "upupa-model.fbx"
-    button = message.reply_document.call_args.kwargs["reply_markup"].inline_keyboard[0][0]
-    assert "?startapp=model3d_" in button.url
-    status.delete.assert_awaited_once()
+    message.reply.assert_awaited_once()
+    message.reply_document.assert_not_awaited()
+    status.edit_text.assert_awaited_once()
+    button = status.edit_text.call_args.kwargs["reply_markup"].inline_keyboard[0][0]
+    token = button.url.split("?startapp=model3d_", 1)[1]
+    record = model3d_webapp.STORE.get(token)
+    assert (record.chat_id, record.owner_id, record.path.read_bytes()) == (123, 1, file.data)
 
 
-def test_download_contract(monkeypatch):
+def test_viewer_unavailable_does_not_send_document(monkeypatch, tmp_path):
+    from games import model3d_webapp
+    monkeypatch.setattr(model3d_webapp, "STORE", model3d_webapp.ModelStore(tmp_path, max_bytes=0))
+    file = gigachat_3d.Model3D(gigachat_3d.FBX_HEADER + b"example", "GigaChat-2", {})
+    monkeypatch.setattr(model3d, "generate_model", AsyncMock(return_value=file))
+    status = SimpleNamespace(edit_text=AsyncMock())
+    message = SimpleNamespace(chat=SimpleNamespace(id=123), from_user=SimpleNamespace(id=1),
+                              reply=AsyncMock(return_value=status), reply_document=AsyncMock())
+    asyncio.run(model3d.send_model(message, "жаба"))
+    message.reply_document.assert_not_awaited()
+    status.edit_text.assert_awaited_once_with(
+        "3D-модель создана, но миниапп не смог её сохранить. Попробуй позже."
+    )
+
+
+@pytest.mark.parametrize("prompt", ["шар", "москва", "шара"])
+def test_download_contract(monkeypatch, prompt):
     uid = "e10675c7-4128-4dbf-9f68-b10876ac1951"
     data = gigachat_3d.FBX_HEADER + b"example"
     class Response:
@@ -61,7 +79,7 @@ def test_download_contract(monkeypatch):
         assert kwargs["json"]["model"] == "GigaChat-2"
         assert kwargs["json"]["function_call"] == "auto"
         assert kwargs["json"]["messages"] == [
-            {"role": "user", "content": "Сгенерируй 3D-модель шара"}
+            {"role": "user", "content": "Сгенерируй 3D-модель " + prompt}
         ]
         return Response()
     def get(url, **kwargs):
@@ -71,7 +89,7 @@ def test_download_contract(monkeypatch):
         return Response()
     monkeypatch.setattr(gigachat_3d.requests, "post", post)
     monkeypatch.setattr(gigachat_3d.requests, "get", get)
-    result = gigachat_3d._generate_sync("шара")
+    result = gigachat_3d._generate_sync(prompt)
     assert result.data == data
     assert result.usage["total_tokens"] == 10
 
