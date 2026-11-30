@@ -884,10 +884,9 @@ function renderShop(catalog, featured) {
         );
       } else if (gap > 0) {
         tile.append(
-          node(
-            "p",
+          button(
             rubles(item.price) + " · Не хватает " + rubles(gap),
-            "meta",
+            () => say("Не хватает " + rubles(gap) + "."),
           ),
         );
       } else {
@@ -914,7 +913,12 @@ function confirmPurchase(item, catalog) {
       button(
         "Купить за " + rubles(item.price),
         async () => {
-          state = await call("buy", { item: item.id });
+          try {
+            state = await call("buy", { item: item.id });
+          } catch (err) {
+            dialog.close();
+            throw err;
+          }
           renderShop(catalog, item.id);
         },
         "primary",
