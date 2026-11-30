@@ -8,7 +8,7 @@ from aiogram import Router
 import logging
 from time import monotonic
 
-from aiogram import Bot, F, types
+from aiogram import F, types
 from aiogram.filters import CommandStart
 from core.loader import bot
 from core.settings import ADMIN_ID, BLOCKED_USERS, SASULKA_APP_LINK
@@ -116,8 +116,8 @@ async def holidays_command_handler(message: types.Message):
     and message.from_user is not None
     and message.from_user.id not in BLOCKED_USERS
 ))
-async def pidorenko_command_handler(message: types.Message, bot: Bot):
-    await send_random_poem(message, bot)
+async def pidorenko_command_handler(message: types.Message):
+    await send_random_poem(message)
 
 # ================== БЛОК 5.2: СПРАВКА И НАСТРОЙКИ ==================
 
