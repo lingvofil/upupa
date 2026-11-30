@@ -15,7 +15,7 @@ from infrastructure.ai.execution import run_ai_media_call
 MODEL = "GigaChat-2"
 API = "https://api.giga.chat/v1"
 OAUTH = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
-MAX_FILE_BYTES = 45 * 1024 * 1024  # below the standard Telegram bot upload limit
+MAX_FILE_BYTES = 45 * 1024 * 1024
 MODEL_ID = re.compile(r'''data-model-id\s*=\s*["']([0-9a-fA-F-]{36})["']''')
 FBX_HEADER = b"Kaydara FBX Binary  \x00\x1a\x00"
 
@@ -128,7 +128,7 @@ def _generate_sync(prompt: str) -> Model3D:
             data = bytearray()
             for chunk in response.iter_content(chunk_size=65536):
                 if len(data) + len(chunk) > MAX_FILE_BYTES:
-                    raise Model3DError("Model exceeds Telegram upload limit")
+                    raise Model3DError("Model exceeds viewer file size limit")
                 data.extend(chunk)
         # Accept binary or conventional ASCII FBX; reject HTML/JSON error bodies.
         if not (data.startswith(FBX_HEADER) or bytes(data[:256]).lstrip().startswith(b"; FBX")):

@@ -108,7 +108,7 @@ async function init() {
       for (const [mat] of previous) if ("wireframe" in mat) mat.wireframe = false;
       const data = await new GLTFExporter().parseAsync(root,{binary:true,animations:root.animations || [],maxTextureSize:2048});
       save(data,"model/gltf-binary","upupa-model.glb");
-      report("GLB подготовлен. Если Telegram не сохранил файл, скачай исходный FBX из сообщения.");
+      report("GLB подготовлен. Исходный файл можно скачать кнопкой FBX.");
     } catch { report("Экспорт GLB не поддерживается для этой модели. Исходный FBX доступен."); }
     finally { for (const [mat,value] of previous) if ("wireframe" in mat) mat.wireframe = value; button.disabled = false; }
   };
@@ -121,5 +121,5 @@ async function init() {
 }
 init().catch(error => {
   console.warn("3D viewer failed",error?.name);
-  fail("Не удалось отобразить FBX. Возможно, устройство не поддерживает WebGL или недоступна библиотека. Оригинал можно скачать из сообщения.");
+  fail("Не удалось отобразить FBX. Если модель загружена, исходный файл доступен по кнопке FBX.");
 });
