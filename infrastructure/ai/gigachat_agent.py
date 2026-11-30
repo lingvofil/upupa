@@ -6,6 +6,7 @@ ai-forever/gigachat examples/tools/parallel_function_calling_roundtrip.py.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 import uuid
@@ -24,6 +25,8 @@ ULTRA = "GigaChat-3-Ultra"
 API_URL = "https://api.giga.chat"
 OAUTH_URL = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
 BLOCKED_REASONS = {"blacklist", "error", "length", "content_filter", "censored"}
+INTENT_TIMEOUT_SECONDS = 2.5
+INTENT_QUEUE_TIMEOUT_SECONDS = 0.25
 
 
 @dataclass(frozen=True)
@@ -133,7 +136,18 @@ def _verify() -> str | bool:
     return os.environ.get("UPUPA_GIGACHAT_CA_BUNDLE") or True
 
 
-def _access_token() -> str:
+def _http_timeout(default: tuple[int, int], deadline: float | None) -> tuple[float, float]:
+    if deadline is None:
+        return default
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("GigaChat intent deadline expired")
+    # The caller can time out before the synchronous worker finishes. Bound
+    # connect/read in that worker too, since it keeps the shared slot.
+    return min(default[0], remaining / 2), min(default[1], remaining / 2)
+
+
+def _access_token(deadline: float | None = None) -> str:
     global _token, _token_until
     if _token and time.monotonic() < _token_until:
         return _token
@@ -144,7 +158,7 @@ def _access_token() -> str:
     result = requests.post(
         OAUTH_URL,
         headers={"Authorization": authorization, "RqUID": str(uuid.uuid4()), "Accept": "application/json"},
-        data={"scope": "GIGACHAT_API_PERS"}, timeout=(5, 15), verify=_verify(),
+        data={"scope": "GIGACHAT_API_PERS"}, timeout=_http_timeout((5, 15), deadline), verify=_verify(),
     )
     result.raise_for_status()
     _token = str(result.json()["access_token"])
@@ -152,14 +166,18 @@ def _access_token() -> str:
     return _token
 
 
-def _request(model: str, messages: list[dict], tools: list[dict], force_function: str | None = None) -> PlanResponse:
+def _request(
+    model: str, messages: list[dict], tools: list[dict], force_function: str | None = None,
+    *, deadline: float | None = None,
+) -> PlanResponse:
     global _token_until
     path, payload = build_payload(model, messages, tools, force_function)
     for attempt in range(2):
+        token = _access_token(deadline)
         response = requests.post(
             API_URL + path, json=payload,
-            headers={"Authorization": "Bearer " + _access_token(), "Accept": "application/json"},
-            timeout=(5, 35), verify=_verify(),
+            headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
+            timeout=_http_timeout((5, 35), deadline), verify=_verify(),
         )
         if response.status_code == 401 and attempt == 0:
             _token_until = 0.0
@@ -175,3 +193,20 @@ def request_plan(model: str, messages: list[dict], tools: list[dict], force_func
         "gigachat.agent.plan", _request, model, messages, tools, force_function,
         requested_model=model, timeout_seconds=65, queue_timeout_seconds=20,
     )
+
+
+async def request_intent(messages: list[dict], schema: dict) -> PlanResponse:
+    deadline = time.monotonic() + INTENT_TIMEOUT_SECONDS
+
+    def classify() -> PlanResponse:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("GigaChat intent deadline expired")
+        return run_ai_provider_call(
+            "gigachat.agent.intent", _request, LITE, messages, [schema], schema["name"],
+            requested_model=LITE, timeout_seconds=remaining,
+            queue_timeout_seconds=min(INTENT_QUEUE_TIMEOUT_SECONDS, remaining),
+            provider_deadline=deadline, deadline=deadline,
+        )
+
+    return await asyncio.wait_for(asyncio.to_thread(classify), timeout=INTENT_TIMEOUT_SECONDS)

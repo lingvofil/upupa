@@ -1,10 +1,13 @@
 """Offline contract/regression tests: no provider credentials or real network."""
 import asyncio
+from collections import OrderedDict
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
 from features import agent_core, agent_tools
+from infrastructure.ai import gigachat_agent
 from infrastructure.ai.gigachat_agent import (
     LITE, PRO, MAX, ULTRA, append_receipts, build_payload, decode_response, initial_messages,
 )
@@ -332,3 +335,119 @@ def test_failed_terminal_action_is_not_replayed_as_dialogue(monkeypatch):
     assert outcome.delivered
     action.assert_awaited_once()
     message.reply.assert_awaited_once()
+
+
+@pytest.fixture
+def agent_message(monkeypatch):
+    monkeypatch.setattr(agent_core, "enabled", lambda _: True)
+    monkeypatch.setattr(agent_core, "BLOCKED_USERS", set())
+    monkeypatch.setattr(agent_core, "_seen", OrderedDict())
+    monkeypatch.setattr(agent_core, "_active", set())
+    message = _message()
+    message.from_user.is_bot = False
+    message.message_id = 42
+    message.text = "Упупа, расскажи историю"
+    return message
+
+
+def test_fast_dialogue_skips_catalog_even_during_an_active_action(monkeypatch, agent_message):
+    monkeypatch.setattr(agent_core, "_active", {(agent_message.chat.id, agent_message.from_user.id)})
+    intent = AsyncMock(return_value=_v1_call("choose_intent", {"intent": "dialogue"}))
+    monkeypatch.setattr(agent_core, "request_intent", intent)
+
+    def unexpected_catalog(*args, **kwargs):
+        pytest.fail("Ordinary dialogue loaded the full tool catalog")
+
+    monkeypatch.setattr(agent_core, "available_tools", unexpected_catalog)
+    assert asyncio.run(agent_core.maybe_run_agent(agent_message)) == agent_core.AgentOutcome()
+    assert asyncio.run(agent_core.maybe_run_agent(agent_message)).delivered
+    intent.assert_awaited_once()
+    agent_message.reply.assert_not_awaited()
+
+
+def test_fast_action_keeps_attachment_context_and_full_planner(monkeypatch, agent_message):
+    agent_message.text = "Почему это смешно?"
+    agent_message.reply_to_message = SimpleNamespace(photo=[SimpleNamespace(file_id="private-media-id")])
+    intent = AsyncMock(return_value=_v1_call("choose_intent", {"intent": "action"}))
+    monkeypatch.setattr(agent_core, "request_intent", intent)
+    execute = AsyncMock(return_value=agent_core.AgentOutcome(context="Результат анализа"))
+    monkeypatch.setattr(agent_core, "_execute", execute)
+
+    outcome = asyncio.run(agent_core.maybe_run_agent(agent_message))
+    assert outcome.context == "Результат анализа"
+    messages, schema = intent.call_args.args
+    assert schema["name"] == "choose_intent"
+    assert '"source": "reply"' in messages[-1]["content"]
+    assert "private-media-id" not in repr(messages)
+    execute.assert_awaited_once()
+    message, text, tools = execute.call_args.args
+    assert message is agent_message and text == agent_message.text
+    assert {"analyze_attachment", "get_weather"} <= {tool.name for tool in tools}
+
+
+@pytest.mark.parametrize("finish_reason,delivered", [("stop", False), ("blacklist", True)])
+def test_invalid_or_filtered_intent_never_runs_full_planner(monkeypatch, agent_message, finish_reason, delivered):
+    response = decode_response(LITE, {"choices": [{"finish_reason": finish_reason, "message": {"content": ""}}]})
+    monkeypatch.setattr(agent_core, "request_intent", AsyncMock(return_value=response))
+    execute = AsyncMock()
+    monkeypatch.setattr(agent_core, "_execute", execute)
+
+    assert asyncio.run(agent_core.maybe_run_agent(agent_message)).delivered is delivered
+    assert agent_message.reply.await_count == int(delivered)
+    execute.assert_not_awaited()
+
+
+def test_fast_intent_shares_gigachat_slot_with_media(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from infrastructure.ai.execution import AIExecutionGovernor, AIQueueTimeoutError
+
+    governor = AIExecutionGovernor(
+        max_concurrency=2, background_max_concurrency=1,
+        queue_timeout_seconds=20, request_timeout_seconds=5,
+    )
+    monkeypatch.setattr(gigachat_agent, "run_ai_provider_call", governor.run)
+    monkeypatch.setattr(gigachat_agent, "_request", lambda *args, **kwargs: pytest.fail("GigaChat slot is occupied"))
+    entered, release = Event(), Event()
+
+    def image():
+        entered.set()
+        release.wait(timeout=4)
+
+    with ThreadPoolExecutor(max_workers=1) as callers:
+        media = callers.submit(governor.run_media, "gigachat-image.generate", image)
+        try:
+            assert entered.wait(timeout=2)
+            with pytest.raises(AIQueueTimeoutError):
+                asyncio.run(gigachat_agent.request_intent([], agent_core.INTENT_SCHEMA))
+            assert not media.done()
+        finally:
+            release.set()
+            governor.shutdown()
+
+
+def test_fast_intent_sends_one_forced_schema_with_short_http_timeout(monkeypatch):
+    from time import monotonic
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(gigachat_agent, "_token", "test-token")
+    monkeypatch.setattr(gigachat_agent, "_token_until", monotonic() + 30)
+    response = Mock(status_code=200)
+    response.json.return_value = {"choices": [{"finish_reason": "function_call", "message": {
+        "function_call": {"name": "choose_intent", "arguments": {"intent": "dialogue"}},
+    }}]}
+    post = Mock(return_value=response)
+    monkeypatch.setattr(gigachat_agent.requests, "post", post)
+    monkeypatch.setattr(
+        gigachat_agent, "run_ai_provider_call",
+        lambda operation, fn, *args, deadline, **kwargs: fn(*args, deadline=deadline),
+    )
+
+    result = asyncio.run(gigachat_agent.request_intent([], agent_core.INTENT_SCHEMA))
+    assert result.calls[0].arguments == {"intent": "dialogue"}
+    post.assert_called_once()
+    request = post.call_args.kwargs
+    assert request["json"]["functions"] == [agent_core.INTENT_SCHEMA]
+    assert request["json"]["function_call"] == {"name": "choose_intent"}
+    assert sum(request["timeout"]) <= gigachat_agent.INTENT_TIMEOUT_SECONDS
