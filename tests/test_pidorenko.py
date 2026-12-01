@@ -55,7 +55,7 @@ def test_command_sends_only_poem_text_to_the_current_topic(monkeypatch):
     from handlers.basic import router
 
     poem = "ВЕЧЕР\n\nПервый & второй\n<Последняя строка>"
-    monkeypatch.setattr(pidorenko, "_recent_poems", AsyncMock(return_value={15: poem}))
+    monkeypatch.setattr(pidorenko, "recent_poems", AsyncMock(return_value={15: poem}))
     session = AsyncMock()
     bot = Bot(test_smoke_imports.FAKE_ENV["API_TOKEN"], session=session)
     message = Message.model_validate({
@@ -82,7 +82,7 @@ def test_command_sends_only_poem_text_to_the_current_topic(monkeypatch):
 
 
 def test_command_replies_when_feed_is_unavailable(monkeypatch):
-    monkeypatch.setattr(pidorenko, "_recent_poems", AsyncMock(return_value={}))
+    monkeypatch.setattr(pidorenko, "recent_poems", AsyncMock(return_value={}))
     message = SimpleNamespace(reply=AsyncMock())
 
     asyncio.run(pidorenko.send_random_poem(message))
@@ -92,7 +92,7 @@ def test_command_replies_when_feed_is_unavailable(monkeypatch):
 
 def test_chat_receives_distinct_poems_across_concurrent_requests_and_reload(monkeypatch):
     poems = {1: "Первый", 2: "Второй", 3: "Третий", 4: "Первый"}
-    monkeypatch.setattr(pidorenko, "_recent_poems", AsyncMock(return_value=poems))
+    monkeypatch.setattr(pidorenko, "recent_poems", AsyncMock(return_value=poems))
 
     async def send(*args, **kwargs):
         await asyncio.sleep(0)
