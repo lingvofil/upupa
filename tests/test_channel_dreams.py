@@ -180,6 +180,7 @@ def test_mood_service_can_publish_dream_post(monkeypatch):
 
     monkeypatch.setattr(mood_service.polls, "prepare_poll", nothing)
     monkeypatch.setattr(mood_service.verses, "prepare_bawdy_verse", nothing)
+    monkeypatch.setattr(mood_service.verses, "prepare_pidorenko_reply", nothing)
     monkeypatch.setattr(mood_service.dreams, "prepare_dream_post", fake_dream)
     monkeypatch.setattr(mood_service.voice_posts, "prepare_voice_post", forbidden_voice)
     monkeypatch.setattr(mood_service.base, "_store_published_post", fake_store)
@@ -219,6 +220,7 @@ def test_failed_dream_mode_falls_back_to_other_formats(monkeypatch):
 
     monkeypatch.setattr(mood_service.polls, "prepare_poll", nothing)
     monkeypatch.setattr(mood_service.verses, "prepare_bawdy_verse", nothing)
+    monkeypatch.setattr(mood_service.verses, "prepare_pidorenko_reply", nothing)
     monkeypatch.setattr(mood_service.dreams, "prepare_dream_post", broken_dream)
     monkeypatch.setattr(mood_service.voice_posts, "prepare_voice_post", nothing)
     monkeypatch.setattr(

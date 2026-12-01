@@ -75,7 +75,8 @@ async def _fetch_archive() -> dict[int, str]:
     return poems
 
 
-async def _recent_poems() -> dict[int, str]:
+async def recent_poems() -> dict[int, str]:
+    """Return cached public poems indexed by their Telegram message IDs."""
     global _cached_poems, _refresh_at
     async with _cache_lock:
         if monotonic() >= _refresh_at:
@@ -98,7 +99,7 @@ def _chat_history() -> dict[str, list[str]]:
 
 
 async def send_random_poem(message: Message) -> None:
-    poems = await _recent_poems()
+    poems = await recent_poems()
     if not poems:
         await message.reply(_FAILURE_TEXT)
         return

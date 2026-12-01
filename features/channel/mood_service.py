@@ -511,9 +511,18 @@ async def publish_channel_post(bot, *, source: str) -> tuple[object, str]:
                 logging.warning("[channel] bawdy verse mode failed, fallback to other formats: %s", exc, exc_info=True)
                 verse_post = None
 
+            if verse_post is None and source == "scheduled":
+                try:
+                    verse_post = await verses.prepare_pidorenko_reply(published_posts, mood)
+                except Exception as exc:
+                    logging.warning("[channel] @pidorenko reply failed, trying other formats: %s", exc, exc_info=True)
+
             if verse_post is not None:
                 verse_text, metadata = verse_post
-                sent = await bot.send_message(CHANNEL_TARGET, verse_text)
+                if metadata["post_kind"] == verses.PIDORENKO_REPLY_KIND:
+                    sent = await bot.send_message(CHANNEL_TARGET, verse_text, parse_mode=None)
+                else:
+                    sent = await bot.send_message(CHANNEL_TARGET, verse_text)
                 await base._store_published_post(sent, source=source, text=verse_text, metadata=metadata)
                 await _consume_after_publish(mood, getattr(sent, "message_id", None))
                 return sent, verse_text
