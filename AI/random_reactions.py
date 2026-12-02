@@ -542,36 +542,11 @@ INSULT_WORDS_FOR_1399269377 = [
 ]
 
 async def generate_insult_for_lis(message):
-    """Генерирует реакцию для пользователя 1399269377."""
-    chat_id = message.chat.id
+    """Отправляет одну случайную фразу для пользователя 1399269377."""
     try:
-        if random.random() < 0.9:
-            logging.info("Генерация МИКСА фразы для 1399269377...")
-            
-            prompt = (
-                "Ты — микшер фраз. Твоя задача — взять 2-3 фразы из списка ниже и смешать их, чтобы получилась новая, но в том же стиле. "
-                "ВАЖНО: Используй ТОЛЬКО слова и короткие обороты из предложенных примеров. Не добавляй НИЧЕГО от себя. "
-                "Твой ответ — только результат микса (5-15 слов), без пояснений.\n\n"
-                "Примеры для микширования:\n" + "\n".join(INSULT_WORDS_FOR_1399269377) +
-                "\n\nТвой микс (ТОЛЬКО из слов выше):"
-            )
-            
-            new_phrase = await generate_with_model(prompt, chat_id, temperature=0.6, max_tokens=60)
-            
-            if new_phrase:
-                await message.reply(new_phrase)
-                return True
-            else:
-                logging.warning("Не удалось сгенерировать МИКС для 1399269377, используется случайная из списка (фолбэк).")
-                selected_phrase = random.choice(INSULT_WORDS_FOR_1399269377)
-                await message.reply(selected_phrase)
-                return True
-        else:
-            logging.info("Использование случайной фразы из списка для 1399269377...")
-            selected_phrase = random.choice(INSULT_WORDS_FOR_1399269377)
-            await message.reply(selected_phrase)
-            return True
-
+        selected_phrase = random.choice(INSULT_WORDS_FOR_1399269377)
+        await message.reply(selected_phrase)
+        return True
     except Exception as e:
         logging.error(f"Критическая ошибка при отправке реакции для 1399269377: {e}")
         return False
@@ -727,7 +702,7 @@ async def process_random_reactions(
     # ------------------------------------------------------------------
     # 6. Персональные реакции (Easter Eggs)
     # ------------------------------------------------------------------
-    if message.from_user.id == 1399269377 and message.text and random.random() < 0.3:
+    if message.from_user.id == 1399269377 and message.text and random.random() < 0.1:
         if await generate_insult_for_lis(message):
             return True
 
