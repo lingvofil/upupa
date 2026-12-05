@@ -1,6 +1,6 @@
 # === AI/translate.py — команда "переведи" ===
 #
-# Реплаем на сообщение (или на подпись к медиа):
+# Текст после команды или из сообщения, на которое ответили:
 #   "переведи"            — иностранный текст -> русский,
 #                           русский текст -> блатной жаргон (феня)
 #   "переведи на [язык]"  — перевод на указанный язык; выдуманные языки
@@ -18,6 +18,8 @@ from core.loader import bot
 # Порог: если кириллицы больше, чем латиницы — считаем текст русским
 _CYRILLIC_RE = re.compile(r"[а-яё]", re.IGNORECASE)
 _LATIN_RE = re.compile(r"[a-z]", re.IGNORECASE)
+_COMMAND_RE = re.compile(r"^\s*переведи(?=$|[\s:])\s*:?\s*", re.IGNORECASE)
+_TARGET_RE = re.compile(r"^на\s+", re.IGNORECASE)
 
 PROMPT_TO_RUSSIAN = (
     "Переведи следующий текст на русский язык. "
@@ -42,18 +44,7 @@ PROMPT_TO_LANGUAGE = (
 
 
 def is_translate_command(text: str | None) -> bool:
-    if not text:
-        return False
-    low = text.lower()
-    return low == "переведи" or low.startswith("переведи ")
-
-
-def _extract_target_language(command_text: str) -> str | None:
-    """'переведи на испанский' -> 'испанский'; None — если язык не указан."""
-    rest = command_text[len("переведи"):].strip()
-    if rest.lower().startswith("на ") and rest[3:].strip():
-        return rest[3:].strip()
-    return None
+    return bool(_COMMAND_RE.match(text or ""))
 
 
 def _looks_russian(text: str) -> bool:
@@ -62,18 +53,29 @@ def _looks_russian(text: str) -> bool:
 
 @ai_feature("переведи")
 async def process_translate_command(message: types.Message) -> None:
-    source_message = message.reply_to_message
-    source_text = None
-    if source_message:
-        source_text = source_message.text or source_message.caption
+    source_text = _COMMAND_RE.sub("", message.text or "", count=1).strip()
+    reply = message.reply_to_message
+    reply_text = (reply.text or reply.caption) if reply else None
+    target_language = None
+
+    target_prefix = _TARGET_RE.match(source_text)
+    if target_prefix:
+        language, separator, inline_text = source_text[target_prefix.end():].partition(":")
+        if language.strip() and separator and inline_text.strip():
+            target_language = language.strip()
+            source_text = inline_text.strip()
+        elif not separator and reply_text:
+            target_language = language.strip()
+            source_text = reply_text
+    elif not source_text:
+        source_text = reply_text
 
     if not source_text:
-        await message.reply("Ответь командой «переведи» на сообщение с текстом.")
+        await message.reply("Напиши текст после «переведи» или ответь этой командой на сообщение с текстом.")
         return
 
     await bot.send_chat_action(chat_id=message.chat.id, action="typing")
 
-    target_language = _extract_target_language(message.text)
     if target_language:
         prompt = PROMPT_TO_LANGUAGE.format(language=target_language, text=source_text)
     elif _looks_russian(source_text):
