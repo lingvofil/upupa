@@ -11,6 +11,8 @@ from functools import partial
 
 from aiogram import Bot, Dispatcher, Router
 from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.exceptions import TelegramAPIError
+from aiogram.methods import TelegramMethod
 
 from app.diagnostics import build_runtime_diagnostics, resource_snapshot_loop
 from app.flood_control import RetryAfterMiddleware
@@ -39,6 +41,28 @@ REQUIRED_BACKGROUND_TASKS = (
 _main_router: Router | None = None
 
 
+class SetBotCommunication(TelegramMethod[bool]):
+    # aiogram 3.24 predates Bot API's setMySettings method.
+    __api_method__ = "setMySettings"
+    __returning__ = bool
+
+    can_communicate_with_bots: bool = True
+
+
+async def _enable_bot_communication(bot: Bot) -> None:
+    try:
+        async with asyncio.timeout(5):
+            enabled = await bot(SetBotCommunication())
+    except (TelegramAPIError, TimeoutError) as exc:
+        logger.warning("Telegram bot-to-bot setup failed: %s", exc)
+        return
+
+    if enabled:
+        logger.info("Telegram accepted bot-to-bot communication setting")
+    else:
+        logger.warning("Telegram did not accept bot-to-bot communication setting")
+
+
 def _background_ai_factory(coro_factory):
     """Build a reusable scheduler factory that keeps R16's background AI lane."""
     async def run():
@@ -54,14 +78,12 @@ def get_main_router() -> Router:
     if _main_router is not None:
         return _main_router
 
-    from core.middlewares import IncomingMessageLogMiddleware
     from features.content_filter import ContentFilterMiddleware
     from features.social_graph import SocialInteractionMiddleware
     from features.statistics import PrivateRateLimitMiddleware
     from handlers import ROUTERS
 
     router = Router(name="main")
-    router.message.middleware(IncomingMessageLogMiddleware())
     router.message.middleware(ContentFilterMiddleware())
     router.message.middleware(PrivateRateLimitMiddleware())
     router.message.middleware(SocialInteractionMiddleware())
@@ -256,6 +278,7 @@ class UpupaApplication:
         from core.middlewares import (
             AIUsageContextMiddleware,
             BlockedUserMiddleware,
+            IncomingMessageLogMiddleware,
             StaleUpdateMiddleware,
         )
 
@@ -269,6 +292,8 @@ class UpupaApplication:
         # Этот middleware стоит над обоими router'ами, поэтому атрибуция
         # model usage работает и для DnD, и для обычных команд.
         self.dispatcher.update.outer_middleware(AIUsageContextMiddleware())
+
+        self.dispatcher.message.outer_middleware(IncomingMessageLogMiddleware())
 
         # Сообщения чата транслируются художнику «Крокодила» до любых
         # фильтров/handlers, чтобы он видел все попытки отгадать.
@@ -320,6 +345,7 @@ class UpupaApplication:
             # Сообщения, пришедшие во время деплоя, не выбрасываем: слишком
             # старые отсекает StaleUpdateMiddleware.
             await self.bot.delete_webhook(drop_pending_updates=False)
+            await _enable_bot_communication(self.bot)
             await readiness.start()
             logger.info("Starting polling bot_id=%s", id(self.bot))
             await self.dispatcher.start_polling(self.bot, close_bot_session=False)

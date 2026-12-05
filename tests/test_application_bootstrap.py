@@ -1,5 +1,8 @@
 import asyncio
 
+import pytest
+from aiogram.exceptions import TelegramBadRequest
+
 # Настраивает fake env и моки тяжёлых библиотек до импорта app.bootstrap.
 from tests import test_smoke_imports
 
@@ -160,6 +163,7 @@ def test_dispatcher_keeps_dnd_before_main_router(monkeypatch):
         "AIUsageContextMiddleware",
     ]
     assert [type(middleware).__name__ for middleware in dispatcher.message.outer_middlewares] == [
+        "IncomingMessageLogMiddleware",
         "CrocodileChatRelayMiddleware",
         "DialogueVideoHistoryMiddleware",
     ]
@@ -179,7 +183,8 @@ def test_main_delegates_to_application_runner(monkeypatch):
     assert calls == ["run"]
 
 
-def test_application_run_executes_startup_and_shutdown(monkeypatch):
+@pytest.mark.parametrize("telegram_accepts_bot_communication", [True, False])
+def test_application_run_executes_startup_and_shutdown(monkeypatch, telegram_accepts_bot_communication):
     events = []
 
     class FakeSession:
@@ -194,6 +199,12 @@ def test_application_run_executes_startup_and_shutdown(monkeypatch):
 
         async def delete_webhook(self, *, drop_pending_updates):
             events.append(("delete_webhook", drop_pending_updates))
+
+        async def __call__(self, method):
+            events.append((method.__api_method__, method.model_dump()))
+            if not telegram_accepts_bot_communication:
+                raise TelegramBadRequest(method=method, message="method unavailable")
+            return True
 
     class FakeDispatcher:
         async def start_polling(self, bot, *, close_bot_session):
@@ -239,6 +250,7 @@ def test_application_run_executes_startup_and_shutdown(monkeypatch):
         ("background",),
         ("dispatcher",),
         ("delete_webhook", False),
+        ("setMySettings", {"can_communicate_with_bots": True}),
         ("ready-start",),
         ("start_polling", bot),
         ("ready-stop",),

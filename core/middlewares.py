@@ -238,6 +238,17 @@ class IncomingMessageLogMiddleware(BaseMiddleware):
                 len(message_text) if message_text else 0,
                 f", текст='{preview}'" if preview is not None else "",
             )
+            if event.from_user.is_bot:
+                reply = event.reply_to_message
+                logging.info(
+                    "Incoming bot message: chat=%s user_id=%s message_id=%s "
+                    "reply_to=%s reply_to_user_id=%s",
+                    event.chat.id,
+                    event.from_user.id,
+                    event.message_id,
+                    getattr(reply, "message_id", None),
+                    getattr(getattr(reply, "from_user", None), "id", None),
+                )
             if event.content_type == ContentType.UNKNOWN:
                 logging.info(
                     "UNKNOWN message metadata: chat=%s user_id=%s message_id=%s "
