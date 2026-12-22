@@ -4,13 +4,14 @@ import random
 from games.guru import salon
 
 GROUP = "dreams"
+ENDING_FEES = {2: 150, 3: 350}
 RELICS = {key: salon.Item(key, icon, name, name, price, GROUP, note, salon.NO_PERKS)
           for key, icon, name, price, note in (
               ("feather", "🪶", "Перо рассвета", 450, "Один раз пройдите по диагонали между картами."),
               ("moth", "🦋", "Полуночный мотылёк", 1700, "Превратите все кошмары в звёзды до конца сна."),
               ("hourglass", "⌛", "Песок вчерашнего дня", 4600, "Добавьте два шага к запасу сна."),
               ("portal", "🌀", "Дверь без дома", 12500, "Один раз перейдите на любую свободную карту."),
-              ("crescent", "🌙", "Серп из лунного серебра", 32000, "Удвойте стоимость всех собранных звёзд."),
+              ("crescent", "🌙", "Серп из лунного серебра", 32000, "Удвойте очки за все собранные звёзды."),
           )}
 
 # Visitor, opening, ordered images, early and complete conclusions.
@@ -100,6 +101,25 @@ def unavailable(game):
     return blocked
 
 
+def score(game):
+    base = (0, 0, 450, 1200)[game["found"]]
+    return base + game["stars"] * (300 if game["used"] == "crescent" else 150) if base else 0
+
+
+def ending_fee(game, album):
+    key = f'{game["index"]}-{game["found"]}'
+    return 0 if key in album else ENDING_FEES.get(game["found"], 0)
+
+
+def entitled_income(album):
+    return sum(fee for index in range(len(TALES)) for ending, fee in ENDING_FEES.items()
+               if f"{index}-{ending}" in album)
+
+
+def corrected_income(income, album):
+    return min(income, entitled_income(album))
+
+
 def play(game, action, value, owned):
     if game["result"]:
         raise ValueError("Сон уже завершён.")
@@ -127,16 +147,12 @@ def play(game, action, value, owned):
     elif action == "cancel" and game["armed"]:
         game["armed"] = None
     elif action == "wake":
-        found = game["found"]
-        fee = (0, 0, 450, 1200)[found]
-        if fee:
-            fee += game["stars"] * (300 if game["used"] == "crescent" else 150)
-        game["result"] = {"fee": fee, "ending": found}
+        game["result"] = {"score": score(game), "ending": game["found"]}
     else:
         raise ValueError("Так пройти нельзя.")
 
 
-def view(game):
+def view(game, album=None):
     if not game:
         return None
     face, name, intro, targets, early, full = TALES[game["index"]]
@@ -144,5 +160,9 @@ def view(game):
     message = None
     if result:
         message = {2: early, 3: full}.get(game["found"], "Сон растаял. «Дайте мне ещё минутку. Я почти помню…»")
-    return dict(game, name=name, face=face, intro=intro, targets=targets, options=options(game),
+    # Older completed games stored score and currency as the same amount.
+    if result and "score" not in result:
+        result = dict(result, score=result["fee"], fee=0)
+    return dict(game, result=result, fee=ending_fee(game, album or {}), score=score(game),
+                name=name, face=face, intro=intro, targets=targets, options=options(game),
                 blocked=unavailable(game), message=message)

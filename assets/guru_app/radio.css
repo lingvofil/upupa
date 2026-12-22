@@ -104,6 +104,15 @@
 .air-modes button { font-size:14px }
 .air-radio { display:grid; gap:10px; padding:16px; background:#0b1417da; border:1px solid #edc99050; border-radius:18px }
 .air-radio p { color: #e4d7bf; font-size:14px }
+.radio-scale {display:flex;justify-content:space-between;font:12px monospace;color:#d9c1a0}
+.air-radio meter {width:100%;height:14px;accent-color:#e4ba70}
+.air-radio meter::-webkit-meter-optimum-value {background:#f8cc85}
+.air-radio meter::-webkit-meter-suboptimum-value {background:#b49e60}
+.air-radio .radio-hint {min-height:2.1em;color:#ffe1a9}
+.recorded-signal {display:grid;gap:7px;border:1px solid #c59c5e70;border-radius:12px;background:#101b1e;padding:12px}
+.recorded-signal strong {color:#ffd59c;font-size:15px}
+.recorded-signal small {margin:0;color:#d9c1a0;font-size:12px}
+.radio-recording {width:100%;height:44px}
 .air-top { display:flex; align-items:center; justify-content:space-between }
 .air-top button { background:transparent; border:none; font-size:13px }
 .air-radio input {

@@ -7,8 +7,8 @@ const nightGuests = [
     intro: "Три года назад мама умерла прямо за микрофоном. Сегодня я впервые веду её передачу. Пять минут назад она позвонила в студию. Велела в 03:17 открыть вторую линию. Вы бы открыли?",
     cues: ["Шум зала", "Звонок из дома"],
     signals: [
-      "Сотни голосов шепчут в такт. «Маяк, Маяк, мы ещё здесь». Так мама называла своих бессонных.",
-      "Два длинных, короткий. Мы с мамой так звонили в дверь, когда руки заняты пакетами.",
+      "«Маяк, Маяк, мы ещё здесь». Так мама называла своих бессонных. Голос похож на запись из старого эфира.",
+      "Два длинных звонка, короткий. «Ника. Открой вторую линию в три семнадцать». Мы с мамой так звонили в дверь, когда руки заняты пакетами.",
     ],
     cards: ["lighthouse", "well"],
     titles: ["Маяк", "Колодец"],
@@ -30,7 +30,7 @@ const nightGuests = [
     cues: ["Начало ленты", "Хвост записи"],
     signals: [
       "Щелчок. «Лёва, когда я ошибусь, оставь как есть. Она всё равно узнает монтаж».",
-      "На последних витках слышен детский смех. «Мам, опять мимо ноты! Давай ещё раз!»",
+      "На последних витках запись с репетиции. «Мам, опять мимо ноты! Давай ещё раз!»",
     ],
     cards: ["clocks", "porcelain"],
     titles: ["Часы", "Фарфор"],
@@ -51,8 +51,8 @@ const nightGuests = [
     intro: "Я сестра её матери. В детстве мы пели на два голоса. Теперь Ника просит меня допеть мамину партию. А я, грешным делом, хочу услышать, как она сама запоёт.",
     cues: ["Микрофон Ники", "Пустая студия"],
     signals: [
-      "«Тётя Ида, я забыла слова». Едва слышно, но мелодию девочка мурлычет без единой ошибки.",
-      "Скрип второго стула. Женский голос отсчитывает такт. У Иды на коленях сами собой начинают отбивать ритм пальцы.",
+      "«Тётя Ида, я забыла слова». Ника сидит перед микрофоном и не решается запеть.",
+      "«Раз, два, три, четыре…» Женский голос отсчитывает такт. У Иды на коленях сами собой начинают отбивать ритм пальцы.",
     ],
     cards: ["crows", "whale"],
     titles: ["Вороны", "Кит"],
@@ -79,6 +79,22 @@ const broadcasts = {
   "110": ["Под столом", "В пустой аппаратной две женщины держатся за руки и поют до рассвета. Снаружи Лев приклеивает к двери клочок ленты. Признание достаётся Иде, когда она выходит за чаем."],
   "111": ["Без записи", "Лев выключает магнитофон. Ника поёт один куплет для себя. Ида долго слушает тишину у вас в салоне. На прощание она напевает вам второй."],
 };
+
+// Each saved fragment changes what the guests can establish about the call.
+const broadcastEvidence = [
+  [
+    "Ника сравнила «Маяк» со старыми выпусками. Голос и паузы совпали. Источник этой части звонка нашёлся в архиве.",
+    "Ника вспомнила семейный сигнал. На записях передачи его никогда не было. Лев не может объяснить, откуда он взялся.",
+  ],
+  [
+    "Лев нашёл на ленте последние слова матери перед монтажным швом. Это была запись с репетиции, которую он никому не давал.",
+    "Ника узнала собственный детский голос. Лента записана ещё до её первого эфира, а значит, кто-то пользовался семейным архивом.",
+  ],
+  [
+    "Ида услышала, как племянница боялась начать. Она поняла, зачем ей понадобился материнский голос именно в эту ночь.",
+    "Ида прослушала отсчёт такта. В аппаратной в тот момент никого не было. Она попросила Льва оставить эту дорожку как есть.",
+  ],
+];
 
 function radioLabel() {
   const count = state.radio.moves.length;
@@ -112,6 +128,7 @@ function radioDoor() {
     node("div", "●  Ночной эфир   /   История в трёх приёмах", "air-label"),
     title,
     node("p", "«Мне только что позвонила мама. Я три года как похоронила её. И она просит вывести звонок в эфир».", "air-quote"),
+    node("p", "Поймайте три записи и решите, что сделать с ночной передачей. Ваши предсказания изменят её финал."),
     button(radioLabel() + "  →", radioNight, "air-gold"),
   );
   const modes = node("div", "", "air-modes");
@@ -138,19 +155,30 @@ function airLog() {
   nightGuests.forEach((g, i) => {
     const [channel, choice] = moves.slice(i * 3);
     if (!channel) return;
-    entries.push(node("h3", g.name), node("p", g.signals[channel]));
+    const clip = new Audio(asset(radioClips[i][channel]));
+    clip.controls = true;
+    clip.preload = "none";
+    clip.className = "radio-recording";
+    clip.setAttribute("aria-label", g.cues[channel]);
+    clip.addEventListener("play", () => {
+      currentRecording?.pause();
+      modalBody.querySelectorAll("audio").forEach(other => { if (other !== clip) other.pause(); });
+    });
+    entries.push(node("h3", g.name), clip, node("p", g.signals[channel]));
     if (choice) entries.push(node("p", g.readings[channel][choice]), node("p", g.replies[choice]));
   });
   if (!entries.length) entries.push(node("p", "Здесь останутся пойманные голоса и ваши предсказания."));
   for (const id of endings) entries.push(node("h3", broadcasts[id][0]), node("p", broadcasts[id][1]));
   modal("Записи · " + endings.length + " из 8 финалов", ...entries);
 }
+dialog.addEventListener("close", () => modalBody.querySelectorAll("audio").forEach(clip => clip.pause()));
 
 function radioNight() {
   const { moves, endings } = state.radio;
   const chapter = Math.floor(moves.length / 3);
   const guest = nightGuests[chapter];
   const scene = radioScene(guest?.face || nightGuests[0].face);
+  scene.dataset.chapter = chapter;
   const copy = node("article", "", "air-copy");
   scene.append(copy);
   if (!guest) {
@@ -158,7 +186,11 @@ function radioNight() {
     copy.append(
       node("div", "03:17   /   Эфир окончен", "air-label"),
       node("h2", title), node("p", ending, "air-quote"),
-      node("p", "В 03:18 звонит ваш телефон. На том конце провода ваш собственный голос просит начать сначала."),
+      node("p", (moves[1] === "0" ? "Звонок слышал весь город." : "Звонок остался в семье.") +
+        " " + (moves[4] === "0" ? "Четыре секунды признания сохранены." : "Лев оставил на плёнке песню.") +
+        " " + (moves[7] === "0" ? "Ида пела вместе с Никой." : "Ника впервые пела сама.") , "air-aside"),
+      node("h3", "Что удалось выяснить"),
+      ...[0, 3, 6].map((pos, chapter) => node("p", broadcastEvidence[chapter][moves[pos]])),
       button("Прожить ночь иначе  ↻", () => radioMove("replay"), "air-gold"),
     );
   } else {
@@ -173,10 +205,11 @@ function radioNight() {
         : "Ника заперлась в аппаратной. Лев протягивает вам запасной ключ.", "air-aside"));
       if (chapter === 2) copy.append(node("p", (moves[1] === "0" ? "Город слушает. " : "В эфире только дождь. ") +
         (moves[4] === "0" ? "Ида узнала голос Льва на плёнке." : "Ида вертит в пальцах обрезок ленты."), "air-aside"));
-      copy.append(node("p", guest.intro, "air-quote"), receiver(guest));
+      copy.append(node("p", guest.intro, "air-quote"), receiver(guest, chapter));
     } else if (!choice) {
-      copy.append(node("p", guest.signals[channel], "air-quote"),
-        node("p", "Как истолкуете карту?", "air-label"));
+      copy.append(recording(chapter, Number(channel)),
+        node("p", guest.signals[channel], "air-quote"),
+        node("p", ["Что сделать со звонком?", "Как поступить с плёнкой?", "Кто должен спеть первый куплет?"][chapter], "air-label"));
       const cards = node("div", "", "air-cards");
       guest.cards.forEach((art, i) => {
         const card = button("", () => radioMove(i ? "right" : "left"));
@@ -212,66 +245,145 @@ const nightEchoes = [
   ],
 ];
 
-let airAudio;
-function airTone(frequency) {
-  if (!airAudio || airAudio.state !== "running") return;
-  const osc = airAudio.createOscillator(), gain = airAudio.createGain();
-  const t = airAudio.currentTime;
-  osc.frequency.value = frequency;
-  gain.gain.setValueAtTime(0, t);
-  gain.gain.linearRampToValueAtTime(.035, t + .025);
-  gain.gain.exponentialRampToValueAtTime(.0001, t + .45);
-  osc.connect(gain).connect(airAudio.destination);
-  osc.start(t);
-  osc.stop(t + .5);
+const radioClips = [
+  ["radio-nika-crowd.wav", "radio-nika-home.wav"],
+  ["radio-lev-start.wav", "radio-lev-end.wav"],
+  ["radio-ida-nika.wav", "radio-ida-room.wav"],
+];
+const radioBands = [[91.4, 103.6], [94.1, 106.3], [89.7, 101.8]];
+let airAudio, currentRecording, lastNoise = 0;
+let radioMuted = false;
+
+function stopRadioSound() {
+  currentRecording?.pause();
+  currentRecording = undefined;
+  if (airAudio?.state === "running") airAudio.suspend().catch(() => {});
 }
 
-function receiver(guest) {
+function recording(chapter, channel) {
+  const url = new URL(asset(radioClips[chapter][channel]), location.href).href;
+  if (currentRecording?.src !== url) {
+    currentRecording?.pause();
+    currentRecording = new Audio(url);
+  }
+  currentRecording.controls = true;
+  currentRecording.preload = "metadata";
+  currentRecording.className = "radio-recording";
+  currentRecording.setAttribute("aria-label", "Пойманная радиозапись");
+  const frame = node("div", "", "recorded-signal");
+  frame.append(node("strong", "● Запись с приёмника"), currentRecording,
+    node("small", "Расшифровка ниже"));
+  return frame;
+}
+
+async function captureSignal(chapter, channel) {
+  recording(chapter, channel);
+  if (!radioMuted) currentRecording.play().catch(() => {});
+  try {
+    await radioMove(channel ? "high" : "low");
+  } catch (error) {
+    stopRadioSound();
+    throw error;
+  }
+}
+
+function airStatic(strength) {
+  if (!airAudio || airAudio.state !== "running" || radioMuted) return;
+  const time = airAudio.currentTime;
+  if (time - lastNoise < .07) return;
+  lastNoise = time;
+  const sample = airAudio.createBuffer(1, Math.round(airAudio.sampleRate * .16), airAudio.sampleRate);
+  const buffer = sample.getChannelData(0);
+  for (let i=0; i<buffer.length; i++) buffer[i] = (Math.random()*2-1) * (1-i/buffer.length);
+  const noise = airAudio.createBufferSource();
+  const filter = airAudio.createBiquadFilter();
+  const gain = airAudio.createGain();
+  filter.type = "bandpass";
+  filter.frequency.value = 1300;
+  gain.gain.value = .10 * (1-strength*.93);
+  noise.buffer = sample;
+  noise.connect(filter).connect(gain).connect(airAudio.destination);
+  noise.start();
+  if (strength > .82) {
+    const tone = airAudio.createOscillator(), envelope = airAudio.createGain();
+    tone.frequency.value = 720;
+    envelope.gain.setValueAtTime(.035, time);
+    envelope.gain.exponentialRampToValueAtTime(.001, time+.13);
+    tone.connect(envelope).connect(airAudio.destination);
+    tone.start();
+    tone.stop(time+.15);
+  }
+}
+
+async function enableRadioSound() {
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (!Context || radioMuted) return;
+  try {
+    airAudio ??= new Context();
+    await airAudio.resume();
+  } catch {
+    // The recorded clip can still be played with the native audio controls.
+  }
+}
+
+function receiver(guest, chapter) {
+  const frequencies = radioBands[chapter];
   const box = node("div", "", "air-radio");
   const dial = node("input");
   dial.type = "range";
   dial.min = 88;
   dial.max = 108;
+  dial.step = .1;
   dial.value = 98;
   dial.setAttribute("aria-label", "Частота в мегагерцах");
   const readout = node("output");
-  const stations = node("div", "", "air-modes");
-  const listen = button("", () => radioMove(+dial.value < 98 ? "low" : "high"), "air-gold");
-  function tune() {
+  const meter = node("meter");
+  meter.min = 0;
+  meter.max = 100;
+  meter.high = 80;
+  meter.optimum = 100;
+  meter.setAttribute("aria-label", "Сила сигнала");
+  const hint = node("p", "", "radio-hint");
+  const listen = button("Установите частоту", () => captureSignal(chapter, nearest), "air-gold");
+  let nearest = 0;
+  const tune = (sound = false) => {
     const value = Number(dial.value);
-    const signal = Math.abs(Math.abs(value - 98) - 6) <= 1;
-    readout.textContent = value + " МГц  ·  " + (signal ? "Сигнал" : "Помехи");
-    listen.disabled = !signal;
-    listen.textContent = signal ? "Слушать · " + guest.cues[Number(value > 98)] : "Настройте приёмник";
-    airTone(signal ? value * 4 : value);
-  }
-  dial.oninput = tune;
-  guest.cues.forEach((cue, i) => {
-    const freq = i ? 104 : 92;
-    stations.append(button(freq + " · " + cue, () => {
-      dial.value = freq;
-      tune();
-    }));
-  });
+    const distances = frequencies.map(frequency => Math.abs(frequency - value));
+    nearest = distances[0] <= distances[1] ? 0 : 1;
+    const distance = distances[nearest];
+    const strength = Math.max(0, 1-distance/3);
+    const locked = distance <= .31;
+    readout.textContent = value.toFixed(1) + " МГц  ·  " + (locked ? "Сигнал" : "Поиск");
+    meter.value = strength*100;
+    hint.textContent = locked ? guest.cues[nearest] + " · Можно записать" :
+      strength > .5 ? "Сигнал близко. Двигайте ручку плавно." : "Помехи. Ищите сигнал по шкале.";
+    listen.disabled = !locked;
+    listen.textContent = locked ? "Записать и послушать →" : "Найдите сигнал";
+    if (sound) airStatic(strength);
+  };
+  dial.oninput = () => tune(true);
+  dial.onpointerdown = enableRadioSound;
+  dial.onkeydown = enableRadioSound;
   const top = node("div", "", "air-top");
-  top.append(readout);
-  if (window.AudioContext) {
-    const sound = button("", async () => {
-      airAudio ??= new AudioContext();
-      if (airAudio.state === "running" && sound.getAttribute("aria-pressed") === "true") await airAudio.suspend();
-      else await airAudio.resume();
-      soundLabel();
-      airTone(392);
-    });
-    function soundLabel() {
-      const active = airAudio?.state === "running";
-      sound.setAttribute("aria-pressed", String(active));
-      sound.textContent = active ? "Звук вкл." : "Звук выкл.";
+  const sound = button("", async () => {
+    radioMuted = !radioMuted;
+    if (radioMuted) airAudio?.suspend().catch(() => {});
+    else {
+      await enableRadioSound();
+      tune(true);
     }
     soundLabel();
-    top.append(sound);
+  });
+  function soundLabel() {
+    sound.setAttribute("aria-pressed", String(!radioMuted));
+    sound.textContent = radioMuted ? "Звук выкл." : "Звук вкл.";
   }
-  box.append(node("p", "Выберите волну. Успеете услышать только одну."), top, dial, stations, listen);
+  soundLabel();
+  top.append(readout, sound);
+  const scale = node("div", "", "radio-scale");
+  for (const mark of ["88", "93", "98", "103", "108"]) scale.append(node("span", mark));
+  box.append(node("p", "На ленте осталось место для одной записи. Найдите одну из двух волн и решите, какую сохранить."),
+    top, dial, scale, meter, hint, listen);
   tune();
   return box;
 }

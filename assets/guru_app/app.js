@@ -182,6 +182,7 @@ async function call(op, fields = {}) {
 }
 function mount(name, el, keepScroll = false) {
   if (dialog.open) dialog.close();
+  if (name !== "radio" || !el.querySelector(".radio-recording")) stopRadioSound();
   page = name;
   main.replaceChildren(el);
   syncLamp();
@@ -959,7 +960,7 @@ function rankRow(entry) {
   row.append(
     node("span", String(entry.place), "rank-position"),
     name,
-    node("strong", rubles(entry.earned), "rank-earned"),
+    node("strong", entry.endings ? entry.earned.toLocaleString("ru-RU") + " оч." : rubles(entry.earned), "rank-earned"),
   );
   return row;
 }
@@ -984,7 +985,7 @@ function renderLeaderboard(period, board) {
   el.append(
     node(
       "p",
-      period === "dreams" ? "Сумма лучших гонораров за каждую из 12 развязок. Повторный сон может улучшить ваш рекорд."
+      period === "dreams" ? "Сумма лучших результатов за каждую из 12 развязок. Повторный сон может улучшить ваш рекорд."
         : "В рейтинг входят гонорары за одиночные приёмы в Mini App за вычетом возвратов.",
       "muted",
     ),

@@ -65,7 +65,7 @@ function relicShow(catalog, featured) {
         button("Открыть сон", dreamRoom, "primary"));
     } else if (gap > 0) {
       copy.append(node("strong", rubles(r.price) + " · Не хватает " + rubles(gap)),
-        button("Заработать во сне →", dreamRoom));
+        button("К сновидениям", dreamRoom));
     } else copy.append(button("Купить · " + rubles(r.price), () => confirmPurchase(r, catalog), "primary"));
     const art = button("", () => modal(r.name, relicStage(r), node("p", r.note)), "relic-zoom");
     art.append(relicStage(r));
@@ -91,7 +91,7 @@ async function dreamMove(action, value) {
 function dreamAlbum() {
   const lines = [];
   for (const row of state.album) {
-    lines.push(node("h3", row.name + " · " + rubles(row.fee)), node("p", row.text));
+    lines.push(node("h3", row.name + " · " + row.score + " очков"), node("p", row.text));
   }
   if (!lines.length) lines.push(node("p", "Разбудите гостя после двух или трёх образов. У каждого есть два разных утра."));
   modal("Книга снов", node("p", "Заработано за все сны · " + rubles(state.dreamIncome)),
@@ -101,8 +101,8 @@ function dreamAlbum() {
 function dreamHelp() {
   modal("Как вести сон",
     node("p", "Начните на светящейся точке. Идите по соседним клеткам вверх, вниз, вправо или влево. Вернуться на пройденную карту нельзя."),
-    node("p", "Соберите картины в порядке номеров. Следующая картина подсвечена. За два образа гость заплатит 450 ₽, за три — 1 200 ₽."),
-    node("p", "✦ Звезда добавит 150 ₽ к гонорару. Кошмар ✹ стоит два шага. Туман и остальные карты стоят один."),
+    node("p", "Соберите картины в порядке номеров. За новую развязку с двумя образами гость заплатит 150 ₽, с тремя — 350 ₽. Каждая развязка оплачивается один раз."),
+    node("p", "✦ Звезда добавит 150 очков в рейтинг. Кошмар ✹ стоит два шага. Туман и остальные карты стоят один."),
     node("p", "После второго образа можно разбудить гостя. Если зашли в тупик, заработанное сохранится при пробуждении. В каждом сне можно применить один купленный артефакт. Он останется в коллекции."),
     button("Понятно", () => dialog.close(), "primary"));
 }
@@ -153,9 +153,9 @@ function dreamRoom(keep = false) {
     story.append(node("small", g ? "УТРО   ✦   " + g.name : "НОЧНАЯ ПРАКТИКА   ✦   6 ИСТОРИЙ"),
       node("h1", g ? (g.result.fee ? "+" + rubles(g.result.fee) : "На рассвете") : "Ловец снов"),
       node("p", g ? g.message : "У Миры над домом плывёт кит. У вас семь шагов, чтобы провести её через сон. Соедините три образа по порядку и решите, когда её разбудить."),
-      node("p", g ? "Касса · " + rubles(state.salon.balance) : "Два образа принесут 450 ₽, три — 1 200 ₽. За каждую звезду ещё 150 ₽.", "sleep-note"),
-      button(g ? (g.result.fee ? "Следующий сон →" : "Попробовать снова") : "Войти в сон →", () => dreamMove("begin"), "primary"),
-      button(g?.result.fee ? "Заглянуть в лавку" : "Как играть", g?.result.fee ? shop : dreamHelp));
+      node("p", g ? (g.result.score ? g.result.score + " очков · " + (g.result.fee ? "Гонорар " + rubles(g.result.fee) : "Эта развязка уже оплачена") : "Гонорар 0 ₽") + " · Касса " + rubles(state.salon.balance) : "За каждую новую развязку — 150 или 350 ₽. Звёзды дают очки для рейтинга.", "sleep-note"),
+      button(g ? (g.result.ending >= 2 ? "Следующий сон →" : "Попробовать снова") : "Войти в сон →", () => dreamMove("begin"), "primary"),
+      button(g?.result.ending >= 2 ? "Заглянуть в лавку" : "Как играть", g?.result.ending >= 2 ? shop : dreamHelp));
     body.append(art, story);
   } else {
     const guest = node("div", "", "sleep-guest");
@@ -168,14 +168,18 @@ function dreamRoom(keep = false) {
       i === g.found ? "next" : "")));
     story.append(trail);
     const play = node("div", "", "sleep-play");
-    const fee = [0,0,450,1200][g.found] + (g.found>=2 ? g.stars*(g.used==="crescent"?300:150) : 0);
+    const fee = g.fee;
     const stats = node("div", "", "sleep-stats");
-    stats.append(node("strong", "Шаги · " + g.steps), node("strong", "✦ " + g.stars), node("strong", rubles(fee)));
-    const hint = g.found === 3 ? "Все образы собраны. Пора будить гостя." :
+    stats.append(node("strong", "Шаги · " + g.steps), node("strong", "✦ " + g.stars),
+      node("strong", g.score + " оч."), node("strong", rubles(fee)));
+    const hint = g.found >= 2 && !fee ? (g.found === 2 && g.options.length
+      ? "Этот финал уже оплачен. Можно пройти дальше к третьему образу."
+      : "Этот финал уже оплачен. Можно улучшить рекорд.") :
+      g.found === 3 ? "Все образы собраны. Пора будить гостя." :
       !g.options.length ? "Путь закончился. Можно выйти из сна." :
       g.armed ? relicById(g.armed).note :
       g.found === 2 ? "Дайте совет сейчас или ведите дальше к третьему образу." :
-      "Идите от огонька к карте " + (g.found+1) + ".   ✦ +" + (g.used === "crescent" ? 300 : 150) + " ₽   ✹ −2 шага";
+      "Идите от огонька к карте " + (g.found+1) + ".   ✦ +" + (g.used === "crescent" ? 300 : 150) + " оч.   ✹ −2 шага";
     play.append(stats, dreamBoard(g), node("p", hint, "sleep-note"));
     const wake = () => dreamMove("wake");
     const actions = node("div", "", "sleep-actions");
