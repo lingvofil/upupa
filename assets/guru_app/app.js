@@ -52,7 +52,7 @@ const ritualNotes = {
       "Воды нет, зато есть дождевик. Подготовка признана удовлетворительной.",
     snail: "Город движется по графику. Сам график ползёт рядом.",
     sunflowers:
-      "На ведре написано «Не трогать». Других приглашений не потребуется.",
+      "Все подсолнухи смотрят на зайца. Ему бы просто попить.",
     well: "Колодец всё помнит. Срок хранения у воды не установлен.",
     whale: "Кит сменил море на лес. Навигатор ещё ищет маршрут.",
   },
@@ -318,6 +318,11 @@ function palmTool(s) {
     list,
   );
   frame.append(zoomer);
+  palmLens(zoomer, drawing, markers, id => {
+    palmFocus = id;
+    palmZoom = false;
+    update();
+  });
   art.append(frame, whole);
   update();
   return { art, panel };
@@ -453,33 +458,19 @@ function greeting(s) {
 
 function sceneArt(s, hand, keepScroll) {
   const art = salonBackdrop(node("aside", "", "stage-art"));
-  if (s.phase === "spread") {
-    const spread = node("div", "", "card-backs");
-    for (const a of s.actions) {
-      const tile = button("✴", () => move(a.id), "card-back");
-      tile.setAttribute("aria-label", "Перевернуть · " + a.label);
-      tile.title = a.label;
-      spread.append(tile);
-    }
-    art.append(spread);
-  } else if (s.art) {
-    art.classList.add("tarot-stage");
-    const zoom = button(
-      "",
-      () =>
-        modal("Карта крупным планом", tarotFace(s.art, s.artTitle, "zoom-art")),
-      "zoom",
-    );
-    zoom.setAttribute("aria-label", "Рассмотреть рисунок карты");
-    zoom.append(tarotFace(s.art, s.artTitle));
-    art.append(zoom);
+  if (s.table) {
+    art.classList.add("divination");
+    art.append(s.phase === "tarot" ? studyCard(s) : spreadTable(s));
+    return art;
   } else if (hand) {
     art.classList.add("palm-stage");
     art.append(hand.art);
     return art;
   } else if (s.horoscope || s.natal) {
     art.classList.add("wheel-stage");
-    art.append(horoscopeWheel(s, keepScroll));
+    const wheel = horoscopeWheel(s, keepScroll);
+    art.append(wheel);
+    if (s.phase !== "tone") enableOrbit(wheel, art, s);
     return art;
   } else {
     art.classList.add("visitor-stage");
@@ -524,33 +515,31 @@ function session(keepScroll = false) {
   }
   if (!s.horoscope && !s.natal) wheelAngle = undefined;
   const hand = s.palm ? palmTool(s) : null;
-  const el = node("section", "", "session"),
+  const el = node("section", "", "session ritual"),
     text = node("article", "", "paper");
   text.append(
     node(
       "div",
-      s.client + " · " + s.finishedMethods.length + " из 3 практик",
+      s.finishedMethods.length + " из 3 практик",
       "meta",
     ),
-    node("h2", labels[s.phase]),
+    node("h2", s.phase === "tarot" ? s.artTitle : labels[s.phase]),
   );
   const speech = node("div", "", "speech");
-  for (const line of s.palm?.inspected.length ? [] : s.lines)
+  for (const line of s.palm?.inspected.length && !s.answering ? [] : s.lines)
     speech.append(node("p", line.replace(/^🚪\s*/u, "")));
   text.append(speech);
+  if (s.table && s.phase === "tarot") text.append(symbolReadings(s));
+  if (s.table && s.phase === "tone")
+    text.append(node("p", "Коснитесь карты, чтобы изменить её трактовку.", "ritual-note"));
   if (hand) text.append(hand.panel);
   if (s.horoscope)
     text.append(node("p", s.horoscope.sign + " · Эта неделя", "meta"));
-  if (s.screen && !["palm", "horoscope"].includes(s.phase))
+  if (s.screen && !["palm", "horoscope", "tarot"].includes(s.phase))
     text.append(node("p", s.screen, "screen"));
-  const note =
-    s.phase === "tarot"
-      ? ritualNotes.tarot[s.art]
-      : s.phase === "forecast"
-        ? ritualNotes.horoscope[
-            s.horoscope.planets[s.horoscope.selected]?.glyph
-          ]
-        : null;
+  const note = s.phase === "forecast"
+    ? ritualNotes.horoscope[s.horoscope.planets[s.horoscope.selected]?.glyph]
+    : null;
   if (note) text.append(node("p", note, "ritual-note"));
   if (s.natal) {
     text.append(node("p", "Одна астрологическая практика за сеанс", "meta"));
@@ -561,23 +550,28 @@ function session(keepScroll = false) {
         node("p", s.natal.note, "ritual-note"),
       );
   }
-  text.append(node("div", s.prompt, "prompt"));
+  if (!["tarot", "spread"].includes(s.phase))
+    text.append(node("div", s.prompt, "prompt"));
   if (s.natal) text.append(s.natal.tension ? natalQuotes(s) : natalAspects(s));
   const choices = node("div", "", "actions");
   const rest = node("details"),
     secondary = node("div", "", "actions");
-  rest.append(node("summary", "Другие вопросы и практики"), secondary);
+  const methods = node("div", "", "instruments");
+  rest.append(node("summary", "Другие вопросы"), secondary);
   for (const a of s.actions) {
-    if (["zone", "sign", "aspect", "quote"].includes(a.kind)) continue;
+    if (["zone", "sign", "aspect", "quote", "card", "revision", "look"].includes(a.kind) || a.id.startsWith("rd:")) continue;
+    if (s.phase !== "questions" && a.kind === "question") continue;
+    if (a.kind === "method") {
+      methods.append(practiceTile(a));
+      continue;
+    }
     const container =
       s.opening.length && !s.opening.includes(a.id) ? secondary : choices;
     container.append(
       button(
         a.label,
         () => move(a.id),
-        a.kind === "method"
-          ? "method"
-          : a.id === "scene"
+        a.id === "scene"
             ? "primary"
             : a.id === "weekly" || a.id === "natal"
               ? "quiet"
@@ -588,7 +582,7 @@ function session(keepScroll = false) {
   if (s.horoscope && s.phase !== "tone") {
     const planets = node("details", "", "planet-list"),
       rows = node("div", "", "choice-list");
-    planets.open = s.phase === "horoscope";
+    planets.open = false;
     for (const p of s.horoscope.planets) {
       if (s.actions.some((a) => a.id === p.id)) {
         const option = button(p.glyph + " " + p.name, () => move(p.id));
@@ -609,8 +603,21 @@ function session(keepScroll = false) {
   );
   text.append(choices);
   if (secondary.childElementCount) text.append(rest);
-  text.append(journal, button("Выйти из приёма", pauseVisit, "quiet back"));
-  el.append(sceneArt(s, hand, keepScroll), text);
+  if (methods.childElementCount) text.append(methods);
+  if (methods.childElementCount || !s.table && !hand && !s.horoscope && !s.natal) text.append(journal);
+  text.append(button("Выйти из приёма", pauseVisit, "quiet back"));
+  el.dataset.phase = s.phase;
+  const stage = sceneArt(s, hand, keepScroll);
+  if (!stage.classList.contains("visitor-stage")) {
+    const asks = s.actions.filter(a => a.kind === "question");
+    const guest = button("", () => modal(s.client,
+      ...(asks.length ? [node("p", "Осталось вопросов · " + s.questionsLeft)] : []),
+      ...asks.map(a => button(a.label, () => move(a.id), "primary")),
+      node("h3", "Что прозвучало"), ...s.heard.map(line => node("p", line))), "guest-memory");
+    guest.append(img(portraitFile(s.story), ""), node("span", s.client + (asks.length ? " · Спросить" : " · Вспомнить разговор")));
+    text.prepend(guest);
+  }
+  el.append(stage, text);
   mount("session", el, keepScroll);
 }
 function pauseVisit() {

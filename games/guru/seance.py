@@ -214,12 +214,27 @@ def _natal_actions(session: Seance) -> tuple[Action, ...]:
 def available_actions(session: Seance) -> tuple[Action, ...]:
     if session.finished:
         return ()
+    actions = _phase_actions(session)
+    if session.free_order and session.phase in {"spread", "tarot", "word", "palm", "horoscope", "forecast", "tone", "natal"}:
+        # A selected natal quote is indexed into the conversation as it stood at selection.
+        if session.phase != "natal" or session.natal_quote is None:
+            return actions + _questions(session)
+    return actions
+
+
+def _questions(session: Seance) -> tuple[Action, ...]:
+    if _questions_left(session) <= 0:
+        return ()
+    return tuple(Action(f"q:{index}", question.label, "question")
+                 for index, question in enumerate(session.content.questions)
+                 if question.id not in session.state.questions)
+
+
+def _phase_actions(session: Seance) -> tuple[Action, ...]:
     content, state, phase = session.content, session.state, session.phase
     hush = Action("hush", "🌫 Уклониться", "control")
     if phase == "questions":
-        asks = [Action(f"q:{index}", question.label, "question") for index, question in enumerate(content.questions)
-                if question.id not in state.questions] if _questions_left(session) > 0 else []
-        return (*asks, *_practice_actions(session, "begin"), Action("heard", "📜 Что прозвучало", "control"))
+        return (*_questions(session), *_practice_actions(session, "begin"), Action("heard", "📜 Что прозвучало", "control"))
     if phase == "spread":
         return tuple(Action(f"turn:{i}", card.place, "card") for i, card in enumerate(content.cards)
                      if card.id not in state.draft.readings)
@@ -237,7 +252,12 @@ def available_actions(session: Seance) -> tuple[Action, ...]:
             back = [Action("spread", "Вернуться к раскладу", "control")]
         return (*actions, *back, hush)
     if phase == "tone":
+        revisions = ()
+        if session.free_order and state.scene == "tarot":
+            revisions = tuple(Action(f"revise:{i}", card.place, "revision")
+                              for i, card in enumerate(content.cards) if card.id in state.draft.readings)
         return (*(Action(f"tone:{tone}", label, "choice") for tone, label in TONE_LABELS.items()),
+                *revisions,
                 Action("redo", "↩ Передумать", "control"), hush)
     if phase == "palm":
         more = len(state.draft.inspected) < content.inspect_limit
@@ -422,7 +442,7 @@ def act(session: Seance, actor_id: int, action_id: str, *, now: float) -> Seance
 
     if head == "q":
         question = content.questions[int(rest)]
-        E.ask(story, state, question.id)
+        E.ask(story, state, question.id, during_practice=session.free_order)
         events += _fresh(session)
         metrics.append(("action", {"kind": "question", "mode": "seance", "story": story.id, "question": question.id,
                                    "left": _questions_left(session)}))
@@ -433,6 +453,9 @@ def act(session: Seance, actor_id: int, action_id: str, *, now: float) -> Seance
         E.study(story, state, content.cards[session.card].symbols[int(rest)].id)
     elif head == "turn":
         session.card, session.phase = int(rest), "tarot"
+    elif head == "revise":
+        session.card, session.phase = int(rest), "tarot"
+        del state.draft.readings[content.cards[session.card].id]
     elif head == "spread":
         session.phase = "spread"
     elif head == "rd":

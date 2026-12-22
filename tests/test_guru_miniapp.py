@@ -614,6 +614,27 @@ def test_seen_tarot_cards_rotate_even_after_leaving_and_reopening(tmp_path, draw
         do("leave")
 
 
+def test_mid_reading_question_and_single_card_revision_survive_replay():
+    visit = miniapp.new_visit("granny.balcony")
+    visit["moves"] = ["begin:tarot"]
+    table = miniapp.scene(*miniapp.replay(visit))["table"]
+    assert all(set(slot) == {"place"} for slot in table)
+    for i in range(3):
+        visit["moves"].extend([f"turn:{i}", "st:0", "rd:0:0"])
+    before = miniapp.scene(*miniapp.replay(visit))
+    visit["moves"].extend(["revise:1", "q:0"])
+    current = miniapp.scene(*miniapp.replay(visit))
+    assert current["answering"] and current["questionsLeft"] == before["questionsLeft"] - 1
+    assert current["table"][1]["symbols"][0]["look"]
+    assert current["table"][1]["symbols"][1]["look"] is None
+    visit["moves"].append("rd:0:1")
+    after = miniapp.scene(*miniapp.replay(visit))
+    assert after["phase"] == "tone"
+    assert before["table"][1]["reading"] != after["table"][1]["reading"]
+    assert before["table"][::2] == after["table"][::2]
+    assert "q:0" not in {a["id"] for a in after["actions"]}
+
+
 def test_legacy_casebook_visit_keeps_its_seeded_tarot():
     story = "granny.balcony"
     seed = 495
