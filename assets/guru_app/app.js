@@ -136,6 +136,14 @@ async function run(action) {
     if (err.status === 409) {
       try {
         if (page === "live") await refreshLive(true);
+        else if (page === "dream") {
+          state = await call("home");
+          dreamRoom();
+        }
+        else if (page === "radio") {
+          state = await call("home");
+          radioNight();
+        }
         else {
           state = await call("home");
           state.current ? session() : salon();
@@ -192,6 +200,7 @@ function modal(title, ...children) {
   syncLamp();
 }
 function door() {
+  if (state) return radioDoor();
   const el = node("section", "", "hero"),
     content = node("div", "", "hero-copy");
   const active = state?.current;
@@ -658,6 +667,8 @@ function salon() {
         "primary",
       ),
       button("Открыть лавку", shop),
+      button("Ловец снов", dreamRoom),
+      button(radioLabel(), radioNight),
       button("Топ гадалок", () => leaderboard()),
       button("Живой приём", liveIndex),
       button(
@@ -672,6 +683,7 @@ function salon() {
   frame.append(img(state.salon.picture, "Интерьер вашего салона"));
   room.append(frame, summary);
   el.append(room);
+  if (state.salon.items.some(isRelic)) el.append(relicRack());
   if (state.salon.collection.length) {
     const purchases = node("details", "", "salon-purchases"),
       list = node("div", "", "gift-list");
@@ -772,6 +784,7 @@ const displayPositions = {
 };
 
 function previewItem(item) {
+  if (isRelic(item.id)) return inspectRelic(item.id);
   modal(item.name, img(item.picture, "", "object-preview"));
 }
 
@@ -790,6 +803,7 @@ function shopDisplay(total, featured) {
   room.append(background);
   let newItem;
   for (const item of owned) {
+    if (isRelic(item.id)) continue;
     const [x, bottom, width, height] = displayPositions[item.id];
     const prop = button("", () => previewItem(item), "showroom-item");
     prop.setAttribute("aria-label", item.name);
@@ -833,6 +847,7 @@ function shopDisplay(total, featured) {
     node("p", "На витрине " + owned.length + " из " + total, "muted"),
     zoom,
   );
+  if (owned.some(item => isRelic(item.id))) section.append(relicRack(featured));
   return { section, newItem };
 }
 
@@ -850,6 +865,7 @@ function renderShop(catalog, featured) {
       featured,
     );
   el.append(
+    relicShow(catalog, featured),
     display.section,
     node("p", "Касса · " + rubles(state.salon.balance), "salon-balance"),
   );
@@ -857,6 +873,7 @@ function renderShop(catalog, featured) {
     el.append(node("p", "Локальная проверка · покупки за 0 ₽", "muted"));
   el.append(navigation);
   for (const { title, items } of groups) {
+    if (items.length && isRelic(items[0].id)) continue;
     const box = node("section", "", "shop-section"),
       grid = node("div", "", "grid");
     box.append(node("h2", title));
@@ -937,7 +954,7 @@ function rankRow(entry) {
     name = node("div", "", "rank-name");
   name.append(
     node("strong", entry.name),
-    node("small", "Приёмов: " + entry.visits + (entry.self ? " · Вы" : "")),
+    node("small", (entry.endings ? "Финалов · " + entry.endings : "Приёмов · " + entry.visits) + (entry.self ? " · Вы" : "")),
   );
   row.append(
     node("span", String(entry.place), "rank-position"),
@@ -954,6 +971,7 @@ function renderLeaderboard(period, board) {
   for (const [id, title] of [
     ["week", "Последние 7 дней"],
     ["all", "За всё время"],
+    ["dreams", "Ловцы снов"],
   ]) {
     const tab = button(
       title,
@@ -966,7 +984,8 @@ function renderLeaderboard(period, board) {
   el.append(
     node(
       "p",
-      "В рейтинг входят гонорары за одиночные приёмы в Mini App за вычетом возвратов.",
+      period === "dreams" ? "Сумма лучших гонораров за каждую из 12 развязок. Повторный сон может улучшить ваш рекорд."
+        : "В рейтинг входят гонорары за одиночные приёмы в Mini App за вычетом возвратов.",
       "muted",
     ),
     tabs,
@@ -976,7 +995,7 @@ function renderLeaderboard(period, board) {
     el.append(ranks);
   } else
     el.append(
-      node("p", "За этот период ещё никто не завершил приём.", "muted"),
+      node("p", period === "dreams" ? "Пока никто не открыл финал сна." : "За этот период ещё никто не завершил приём.", "muted"),
     );
   if (board.own && !board.leaders.some((entry) => entry.self)) {
     const own = node("ol", "", "rank-list");
@@ -986,6 +1005,7 @@ function renderLeaderboard(period, board) {
   el.append(
     group(
       button("Имя в рейтинге", () => changeRankName(period, board.alias, board.profileName)),
+      ...(period === "dreams" ? [button("Вернуться ко снам", dreamRoom)] : []),
       button("← В салон", salon),
     ),
   );
@@ -1305,6 +1325,7 @@ async function shared(token, sourceIndex) {
 }
 function back() {
   if (dialog.open) dialog.close();
+  else if (page === "radio" || page === "dream") door();
   else if (
     [
       "record",
@@ -1353,6 +1374,8 @@ async function boot() {
   if (card) await shared(card[1], card[2]);
   else if (invitation) await liveCommand("live_view", { id: invitation[1], rev: null });
   else if (key === "guru_salon") salon();
+  else if (key === "guru_radio") radioNight();
+  else if (key === "guru_dream") dreamRoom();
   else if (key === "guru_shop") renderShop(await call("shop"));
   else if (key === "guru_door") await start();
   else door();

@@ -11,11 +11,36 @@ import secrets
 import sqlite3
 import time
 
-from games.guru import miniapp, miniapp_live, salon, seance
+from games.guru import dreams, miniapp, miniapp_live, salon, seance
 
 
 class StaleTurn(ValueError):
     pass
+
+
+def _radio(db, owner, command=None):
+    """Three guests each have a frequency, a reading and a farewell."""
+    row = db.execute("SELECT rev, moves, endings FROM radio_nights WHERE owner=?", (owner,)).fetchone()
+    rev, moves, endings = (row[0], row[1], json.loads(row[2])) if row else (0, "", [])
+    if command is not None:
+        if command.get("rev") != rev:
+            raise StaleTurn("Эфир уже изменился. Открыли последний ход.")
+        action = command.get("action")
+        allowed = ("low", "high") if len(moves) % 3 == 0 else ("left", "right")
+        if len(moves) == 9 and action == "replay":
+            moves = ""
+        elif len(moves) % 3 == 2 and action == "next":
+            moves += "."
+            if len(moves) == 9 and moves[1::3] not in endings:
+                endings.append(moves[1::3])
+        elif len(moves) % 3 != 2 and len(moves) < 9 and action in allowed:
+            moves += str(allowed.index(action))
+        else:
+            raise ValueError("Этот ход сейчас недоступен.")
+        rev += 1
+        db.execute("INSERT OR REPLACE INTO radio_nights VALUES (?, ?, ?, ?)",
+                   (owner, rev, moves, json.dumps(endings)))
+    return {"rev": rev, "moves": moves, "endings": endings}
 
 
 LIVE_OPERATIONS = frozenset({"live_home", "live_view", "live_create", "live_join", "live_move", "live_cancel"})
@@ -48,6 +73,9 @@ def _money(db, owner, history, purchases):
     chat = db.execute("""SELECT coalesce(sum(balance), 0), coalesce(sum(earned), 0),
         coalesce(sum(lost), 0), coalesce(sum(spent), 0) FROM chat_balances WHERE owner=?""", (owner,)).fetchone()
     fees = [row["fee"] for row in history]
+    income = db.execute("SELECT income FROM dream_paths WHERE owner=?", (owner,)).fetchone()
+    if income:
+        fees.append(income[0])
     cost = sum(purchases.values())
     return {"balance": chat[0] + sum(fees) - cost,
             "earned": chat[1] + sum(fee for fee in fees if fee > 0),
@@ -61,7 +89,7 @@ def _interior(history, purchases, money):
     balance, spent = money["balance"], money["spent"]
     return {"balance": balance, "fees": balance + spent, "spent": spent,
             "items": [item.key for item in items], "rank": salon.room_rank(purchases),
-            "picture": miniapp.room_picture(purchases),
+            "picture": miniapp.room_picture(set(purchases) & salon.ALL_ITEMS.keys()),
             "collection": [{"id": item.key, "name": item.name, "picture": miniapp.shop_picture(item.key)} for item in items],
             "gifts": [{"id": gift.key, "emoji": gift.emoji, "name": gift.name, "giver": gift.giver,
                        "story": gift.story if owned else None} for gift, owned in salon.shelf(earned)]}
@@ -101,8 +129,12 @@ def _leaderboard(db, owner, period):
         WITH totals AS (
             SELECT v.owner, sum(json_extract(v.record, '$.fee')) AS earned, count(*) AS visits
             FROM visits v LEFT JOIN journey j ON j.id=v.id
-            WHERE ?='all' OR j.finished >= CAST(strftime('%s','now','-7 days') AS INTEGER)
+            WHERE ?1='all' OR (?1='week' AND j.finished >= CAST(strftime('%s','now','-7 days') AS INTEGER))
             GROUP BY v.owner
+            UNION ALL
+            SELECT d.owner, sum(a.value), count(*)
+            FROM dream_paths d, json_each(d.album) a WHERE ?1='dreams'
+            GROUP BY d.owner
         ), ranked AS (
             SELECT *, rank() OVER (ORDER BY earned DESC) AS place FROM totals
         ), top AS (
@@ -118,6 +150,8 @@ def _leaderboard(db, owner, period):
     for row in rows:
         entry = {"name": row["name"], "place": row["place"], "earned": row["earned"], "visits": row["visits"],
                  "self": row["owner"] == owner}
+        if period == "dreams":
+            entry["endings"] = row["visits"]
         if row["in_top"]:
             leaders.append(entry)
         if entry["self"]:
@@ -145,6 +179,10 @@ class GuruVisits:
         with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
             db.row_factory = sqlite3.Row
             db.execute("CREATE TABLE IF NOT EXISTS salons (owner INTEGER PRIMARY KEY, rev INTEGER, active TEXT)")
+            db.execute("""CREATE TABLE IF NOT EXISTS radio_nights (
+                owner INTEGER PRIMARY KEY, rev INTEGER, moves TEXT, endings TEXT)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS dream_paths (
+                owner INTEGER PRIMARY KEY, game TEXT, income INTEGER, album TEXT)""")
             db.execute("""CREATE TABLE IF NOT EXISTS visits (
                 id TEXT PRIMARY KEY, owner INTEGER NOT NULL, story TEXT NOT NULL, record TEXT NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS visit_owner ON visits(owner)")
@@ -214,11 +252,13 @@ class GuruVisits:
         update_profile = profile and op in ("home", "leaderboard", "rename")
         read_only = op in ("home", "catalog", "card", "record", "interior", "shop", "leaderboard")
         with self._database(write=update_profile or not read_only) as db:
+            if op == "radio":
+                return _radio(db, user_id, command)
             if update_profile:
                 _set_profile(db, user_id, *profile)
             if op in ("leaderboard", "rename"):
                 period = command.get("period", "week")
-                if period not in ("week", "all"):
+                if period not in ("week", "all", "dreams"):
                     raise ValueError("Неизвестный период рейтинга.")
                 if op == "rename":
                     raw = command.get("name")
@@ -259,7 +299,7 @@ class GuruVisits:
                     token = db.execute("SELECT token FROM shared WHERE visit=? AND slot=?", (record["id"], slot)).fetchone()[0]
                     db.execute("UPDATE journey SET shared=coalesce(shared,strftime('%s','now')) WHERE id=?", (record["id"],))
                     return {"token": token, "card": card}
-            changed = op in ("start", "greet", "move", "reply", "leave", "buy")
+            changed = op in ("start", "greet", "move", "reply", "leave", "buy", "dream")
             if changed and command.get("rev") != rev:
                 raise StaleTurn("Салон открыт ещё в одном окне. Показан последний ход.")
             history = _history(db, user_id)
@@ -267,11 +307,30 @@ class GuruVisits:
             if op == "interior":
                 return {"salon": _interior(history, purchases, _money(db, user_id, history, purchases))}
             current = None
-            if op == "start":
+            saved = db.execute("SELECT game, income, album FROM dream_paths WHERE owner=?", (user_id,)).fetchone()
+            game, income, album = (json.loads(saved[0]), saved[1], json.loads(saved[2])) if saved else (None, 0, {})
+            if op == "dream":
+                action = command.get("action")
+                if action == "begin" and (not game or game["result"]):
+                    index = 0 if not game else (game["index"] + int(game["found"] >= 2)) % len(dreams.TALES)
+                    game = dreams.create(index)
+                elif game:
+                    dreams.play(game, action, command.get("value"), purchases)
+                    if game["result"]:
+                        fee = game["result"]["fee"]
+                        income += fee
+                        if fee:
+                            key = f'{game["index"]}-{game["found"]}'
+                            album[key] = max(fee, album.get(key, 0))
+                else:
+                    raise ValueError("Сначала откройте сон.")
+                db.execute("INSERT OR REPLACE INTO dream_paths VALUES (?, ?, ?, ?)",
+                           (user_id, json.dumps(game), income, json.dumps(album)))
+            elif op == "start":
                 if active:
                     raise ValueError("Сначала завершите текущий приём.")
                 story = _pick_guest(db, user_id, history, random.Random())
-                items = salon.owned_items(purchases, catalog=miniapp.ITEMS)
+                items = salon.owned_items(purchases, catalog=salon.ALL_ITEMS)
                 active = miniapp.new_visit(story, (item.key for item in items), recently_seen=_recent_tarot_art(db, user_id))
                 db.execute("INSERT INTO journey(id,owner,story,started) VALUES (?,?,?,strftime('%s','now'))",
                            (active["id"], user_id, story))
@@ -336,6 +395,12 @@ class GuruVisits:
                 history = _history(db, user_id)
             opened = {row["story"] for row in history} | _seen_bonus(db, user_id)
             result = {"rev": rev, "current": current, "history": history, "count": len(miniapp.STORIES),
+                      "radio": _radio(db, user_id),
+                      "dream": dreams.view(game), "dreamIncome": income,
+                      "album": [{"name": dreams.TALES[i][1], "text": dreams.TALES[i][j+2], "fee": album[f"{i}-{j}"]}
+                                for i in range(len(dreams.TALES)) for j in (2, 3) if f"{i}-{j}" in album],
+                      "dreamCount": len(dreams.TALES) * 2,
+                      "relics": miniapp.shop(self.shop_items)[0]["items"],
                       "openedCount": len(opened), "salon": _interior(history, purchases, _money(db, user_id, history, purchases))}
             if op == "reply" or (op == "move" and active is None):
                 result["record"] = record

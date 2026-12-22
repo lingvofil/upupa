@@ -1,0 +1,148 @@
+.frequency {
+  --amber: #ffce89;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  align-items: center;
+  min-height: calc(100svh - 70px);
+  background: #10191c;
+  color: #fff1da;
+}
+.frequency-art {
+  position: absolute;
+  inset: 0 0 0 40%;
+  overflow: hidden;
+  z-index: -1;
+}
+.frequency-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 32%;
+}
+.frequency-art::after { mix-blend-mode:normal;
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at var(--lamp-x,68%) var(--lamp-y,40%), #ffac530f, transparent 45%),
+    linear-gradient(90deg,#10191c,transparent 45%),
+    linear-gradient(0deg,#10191c 0%,transparent 35%);
+}
+.air-rings {
+  position: absolute;
+  inset: 8% 4% auto auto;
+  width: 88%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid #ffe4a278;
+  outline: 1px dashed #ffe4a240;
+  outline-offset: 12px;
+  box-shadow: 0 0 0 38px #fbb8500a,0 0 0 39px #ffe4a22e;
+}
+.air-rings::before {
+  content: "✦";
+  color: var(--amber);
+  font-size: 32px;
+  position: absolute;
+  left: 50%;
+  top: -25px;
+  text-shadow: 0 0 15px orange;
+}
+.air-wave {
+  position: absolute;
+  z-index: 1;
+  inset: auto 8% 7% 22%;
+  height: 12%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.air-wave i {
+  width: 2px;
+  background: #ffd190;
+  box-shadow: 0 0 8px #f59339;
+}
+.air-copy {
+  width: 54%;
+  padding: clamp(24px,4vw,70px) 2% clamp(24px,4vw,70px) 6%;
+  display: grid;
+  gap: 18px;
+}
+.air-label, .air-top output {
+  color: var(--amber);
+  font: bold 12px/1.5 ui-monospace,monospace;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+}
+.air-copy h1 { font-size: clamp(70px,8.6vw,128px); line-height: .96 }
+.air-copy h1 span { display:block; color: var(--amber); font: italic 1.08em/.98 Georgia,serif }
+.air-copy small { margin-top:-16px; color:#e7bf8a; font-size:16px }
+.air-quote { font: 400 clamp(21px,1.9vw,29px)/1.32 Georgia,serif; text-wrap: pretty }
+.air-copy p { margin: 0 }
+.air-aside { color:#e4c49d; padding-left:14px; border-left:2px solid #b98c5c }
+.air-copy button {
+  text-align: center;
+  border-radius: 10px;
+  background: #16272bd9;
+  border-color: #b8b89855;
+  padding: 10px;
+  transition: transform .2s, border-color .2s;
+}
+.air-copy button:hover { border-color: var(--amber); transform: translateY(-2px) }
+.air-copy button:active { transform: scale(.97) }
+.air-copy .air-gold {
+  font-weight: 700;
+  font-size: 18px;
+  color: #241910;
+  background: linear-gradient(110deg,#ffdfa4,#e8a862);
+  min-height: 56px;
+  box-shadow: 0 5px 35px #f4923324;
+}
+.air-modes,.air-cards { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap:10px }
+.air-modes button { font-size:14px }
+.air-radio { display:grid; gap:10px; padding:16px; background:#0b1417da; border:1px solid #edc99050; border-radius:18px }
+.air-radio p { color: #e4d7bf; font-size:14px }
+.air-top { display:flex; align-items:center; justify-content:space-between }
+.air-top button { background:transparent; border:none; font-size:13px }
+.air-radio input {
+  width:100%;
+  height:44px;
+  margin:0;
+  accent-color:var(--amber);
+  background: repeating-linear-gradient(90deg,#e9bf7655 0 1px,transparent 1px 5%);
+  cursor: pointer;
+}
+.air-cards button { display:flex; flex-direction:column; align-items:center; gap:9px; line-height:1.35 }
+.air-cards img { width:100%; height:clamp(120px,22vh,215px); object-fit:contain }
+.air-cards strong { font:600 24px/1 var(--serif); color:var(--amber) }
+@media(max-width:800px) {
+  .frequency { align-content:start }
+  .frequency-art { inset:0 0 auto; height:clamp(205px,36svh,410px) }
+  .air-cover .frequency-art { height:46svh }
+  .frequency-art::after { mix-blend-mode:normal; background:linear-gradient(0deg,#10191c,transparent 52%) }
+  .air-copy { width:100%; gap:13px; padding:clamp(165px,30svh,340px) 5% 24px }
+  .air-cover .air-copy { padding-top:36svh }
+  .air-copy h1 { font-size:clamp(54px,15vw,80px) }
+  .air-copy h1 span { display:inline; margin-left:.21em; font-size:.84em }
+  .air-quote { font-size:19px }
+  .air-label { font-size:10px }
+  .air-wave { inset:auto 4% 12% 58%; height:18% }
+  .air-wave i { width:1px }
+  .air-radio { padding:10px; gap:5px }
+  .air-modes button,.air-cards button { font-size:14px; padding:8px }
+  .air-cards img { height:16svh }
+  .air-copy small { margin-top:-10px }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .air-wave i { animation: transmit .83s infinite alternate ease-in-out }
+  .air-rings { animation: orbit 70s linear infinite }
+  .air-copy { animation: on-air .45s ease-out }
+  .air-cards button { animation: deal .6s backwards }
+  .air-cards button + button { animation-delay:.14s }
+}
+@keyframes transmit { to { transform:scaleY(.21); opacity:.5 } }
+@keyframes orbit { to { transform:rotate(360deg) } }
+@keyframes on-air { from { opacity:0; transform:translateY(12px) } }
+@keyframes deal { from { transform:perspective(700px) rotateY(90deg) translateY(28px); opacity:0 } }
