@@ -330,6 +330,25 @@ def test_shop_preserves_existing_fees_and_does_not_charge_twice(tmp_path, draw_g
     assert any(action["kind"] == "question" for action in state["current"]["actions"])
 
 
+def test_luxury_purchase_uses_shared_wallet_and_stays_in_collection(tmp_path):
+    store = GuruVisits(tmp_path / "luxury.db")
+    owner = 11
+    state = store.request(owner, {"op": "home"})
+    item = salon.LUXURY_ITEMS["luxury-throne"]
+    assert item.price == 12000000
+    order = {"op": "buy", "item": item.key, "rev": state["rev"]}
+    with pytest.raises(ValueError, match="Не хватает"):
+        store.request(owner, order)
+    store.credit_chat("test", owner, "Игрок", item.price + 100)
+    bought = store.request(owner, order)
+    assert bought["salon"]["balance"] == 100
+    assert bought["salon"]["collection"][0]["picture"] == "display-luxury-throne.webp"
+    assert bought["salon"]["collection"][0]["note"] == item.note
+    assert GuruVisits(store.path).request(owner, {"op": "home"}) == bought
+    with pytest.raises(ValueError, match="уже"):
+        store.request(owner, {**order, "rev": bought["rev"]})
+
+
 def test_local_shop_can_place_every_item_without_affecting_regular_prices(tmp_path):
     paid = GuruVisits(tmp_path / "paid.db")
     with pytest.raises(ValueError, match="Не хватает"):

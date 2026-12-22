@@ -45,7 +45,7 @@ ITEM_NOTES = {
     "armchair": "Клиент садится в новое кресло в начале встречи.",
 }
 SHOP_GROUPS = {salon.PROPS: "Реквизит", salon.PROMO: "Реклама", salon.COMFORT: "Уют", salon.COLLECTION: "Коллекционные вещи"}
-SHOP_GROUPS = {dreams.GROUP: "Артефакты снов", **SHOP_GROUPS}
+SHOP_GROUPS = {dreams.GROUP: "Артефакты снов", **SHOP_GROUPS, salon.LUXURY: "Сокровищница"}
 ITEMS = {**salon.ALL_ITEMS, **dreams.RELICS}
 
 
@@ -60,13 +60,13 @@ def room_picture(owned):
 
 
 def shop_picture(key):
-    return f"display-{key}.webp" if key == "zina" or key in dreams.RELICS else f"object-{key}.jpg"
+    return f"display-{key}.webp" if key == "zina" or key in dreams.RELICS or key in salon.LUXURY_ITEMS else f"object-{key}.jpg"
 
 
 def shop(catalog=ITEMS):
     return [{"title": title, "items": [
         {"id": item.key, "name": item.name, "price": item.price,
-         "picture": shop_picture(item.key), "note": ITEM_NOTES.get(item.key, item.note if group in (salon.COLLECTION, dreams.GROUP)
+         "picture": shop_picture(item.key), "note": ITEM_NOTES.get(item.key, item.note if group in (salon.COLLECTION, salon.LUXURY, dreams.GROUP)
                                                                    else "Появится на витрине лавки.")}
         for item in catalog.values() if item.group == group
     ]} for group, title in SHOP_GROUPS.items()]

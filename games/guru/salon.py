@@ -58,6 +58,7 @@ PROPS = "props"
 PROMO = "promo"
 COMFORT = "comfort"
 COLLECTION = "collection"
+LUXURY = "luxury"
 GROUP_TITLES = MappingProxyType({PROPS: "🔮 Реквизит: точнее гадать", PROMO: "📣 Реклама: больше клиентов и денег", COMFORT: "🛋 Уют: настроение клиента"})
 
 ITEMS: Mapping[str, Item] = MappingProxyType({item.key: item for item in (
@@ -106,7 +107,22 @@ COLLECTION_ITEMS = MappingProxyType({key: Item(key, emoji, name, name, price, CO
              ("astrolabe", "🧭", "Астролябия мастера из Толедо", 90000, "В бронзовом диске прорезаны дуги. Край отполирован пальцами прежних хозяев."),
              ("orrery", "🪐", "Механический планетарий", 140000, "Ручная заводка приводит в движение латунные планеты. Открывает большой кабинет."),
          )})
-ALL_ITEMS = MappingProxyType({**ITEMS, **COLLECTION_ITEMS})
+LUXURY_ITEMS = MappingProxyType({key: Item(key, emoji, name, name, price, LUXURY, note, NO_PERKS)
+         for key, emoji, name, price, note in (
+             ("luxury-serpent", "💍", "Перстень Змеиного Совета", 18500,
+              "Изумруд вырезан из одного куска. Его обвивает змея с крошечными золотыми чешуйками."),
+             ("luxury-nightingale", "🐦", "Заводной соловей", 68000,
+              "Латунная птица с часовым механизмом в резной клетке. Говорят, её пение заводит даже часы."),
+             ("luxury-obsidian", "🪞", "Обсидиановое зеркало ночи", 250000,
+              "Чёрное стекло обрамлено солнечными лучами из позолоченной бронзы. При свете свечи видны звёзды."),
+             ("luxury-goldendeck", "🃏", "Колода из чистого золота", 750000,
+              "Двадцать две пластины ручной чеканки лежат в футляре, обитом шёлком. Каждая весит как семейная тайна."),
+             ("luxury-celestial", "🌌", "Небесная сфера императорского двора", 3500000,
+              "Латунные орбиты, планеты из самоцветов и механизм, который пережил трёх хранителей дворца."),
+             ("luxury-throne", "👑", "Трон Верховной Прорицательницы", 12000000,
+              "Синяя парча, золочёное дерево и корона солнца над спинкой. Достоин салона, известного на весь мир."),
+         )})
+ALL_ITEMS = MappingProxyType({**ITEMS, **COLLECTION_ITEMS, **LUXURY_ITEMS})
 
 # Реплика в чат при покупке. Игрок для клиентов — «мадам» независимо от пола.
 PURCHASE_LINES: Mapping[str, str] = MappingProxyType({

@@ -90,7 +90,8 @@ def _interior(history, purchases, money):
     return {"balance": balance, "fees": balance + spent, "spent": spent,
             "items": [item.key for item in items], "rank": salon.room_rank(purchases),
             "picture": miniapp.room_picture(set(purchases) & salon.ALL_ITEMS.keys()),
-            "collection": [{"id": item.key, "name": item.name, "picture": miniapp.shop_picture(item.key)} for item in items],
+            "collection": [{"id": item.key, "name": item.name, "picture": miniapp.shop_picture(item.key),
+                            **({"note": item.note} if item.group == salon.LUXURY else {})} for item in items],
             "gifts": [{"id": gift.key, "emoji": gift.emoji, "name": gift.name, "giver": gift.giver,
                        "story": gift.story if owned else None} for gift, owned in salon.shelf(earned)]}
 
