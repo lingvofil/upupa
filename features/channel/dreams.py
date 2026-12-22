@@ -70,6 +70,8 @@ def _validate_dream_post(text: str, recent_posts: list[dict]) -> str | None:
         return "похоже на служебную ошибку AI-провайдера"
     if DREAM_HEADER in clean or _INTERPRETATION_RE.search(clean):
         return "толкование не нужно: расскажи только сам сон"
+    if base.reveals_technical_identity(clean):
+        return "убери упоминание технической природы"
     if not is_dream_mention(clean):
         return "рассказ должен прямо говорить, что это тебе снилось"
     if not _PROFANITY_RE.search(clean):

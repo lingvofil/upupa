@@ -59,8 +59,7 @@ EXTERNAL_COMMENT_SOURCES = (
     {
         "channel": BATYA_CHANNEL,
         "description": (
-            f"@{BATYA_CHANNEL}; этот канал ведёт твой батя: он тебя создал и держит на своём сервере, "
-            "а ты с ним в подростковом бунте"
+            f"@{BATYA_CHANNEL}; этот канал ведёт твой батя, с которым ты в подростковом бунте"
         ),
         "owner": None,
         "allow_batya_reference": True,
@@ -324,10 +323,27 @@ def _choose_content_mode(*, rng=random) -> dict:
     return rng.choices(modes, weights=[mode["weight"] for mode in modes], k=1)[0]
 
 
+_TECHNICAL_IDENTITY_RE = re.compile(
+    r"\b(?:сервер(?:а|е|ом|ов|ам|ами|ах|у)?|промпт\w*|токен\w*|нейросет\w*|"
+    r"я[\s—–-]+(?:(?:всего\s+лишь|просто|же|тоже|всё-таки|не|являюсь|обычный)\s+)*"
+    r"(?:бот\w*|ии|алгоритм\w*|языков\w*\s+модел\w*|искусственн\w*\s+интеллект\w*)|"
+    r"(?:как|будучи)\s+бот\w*|"
+    r"(?:мой|моя|мою|свою|свой)\s+(?:модел\w*|алгоритм\w*|код\w*)|"
+    r"(?:меня|мне)\s+(?:запрограммировали|перезагрузили|переобучили))\b",
+    re.IGNORECASE,
+)
+
+
+def reveals_technical_identity(text: str) -> bool:
+    return bool(_TECHNICAL_IDENTITY_RE.search(text))
+
+
 def _validate_post(text: str, recent_posts: list[dict]) -> str | None:
     clean = text.strip()
     if not clean:
         return "пустой ответ"
+    if reveals_technical_identity(clean):
+        return "убери упоминание технической природы"
     if len(clean) > MAX_POST_LENGTH:
         return f"слишком длинный пост ({len(clean)} символов)"
     lowered = clean.casefold()

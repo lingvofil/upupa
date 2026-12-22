@@ -234,11 +234,11 @@ def test_base_prompt_does_not_prime_batya_or_capabilities():
 
     assert "батя" not in prompt.casefold()
     assert "фактчекать" not in prompt.casefold()
-    assert "я червяк" in prompt.casefold()
-    assert "мне похуй" in prompt.casefold()
+    assert "бытовой сюрреализм" in prompt.casefold()
+    assert "не упоминай свою техническую природу" in prompt.casefold()
 
 
-def test_capabilities_and_batya_are_injected_only_in_selected_modes():
+def test_batya_is_optional_and_technical_capabilities_are_not_injected():
     from features.channel.service import _build_prompt
     from prompts.channel import POST_CONTENT_MODES, POST_LENGTH_MODES
 
@@ -247,7 +247,7 @@ def test_capabilities_and_batya_are_injected_only_in_selected_modes():
     prompt = _build_prompt([], None, micro, functionality, True)
 
     assert "батя" in prompt.casefold()
-    assert "фактчекать" in prompt.casefold()
+    assert "фактчекать" not in prompt.casefold()
     assert "не изображай новичка" in prompt.casefold()
 
 

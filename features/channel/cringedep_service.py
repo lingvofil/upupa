@@ -18,7 +18,7 @@ CRINGEDEP_PUN_PROBABILITY = 0.08
 CRINGEDEP_POSTS_LIMIT = 20
 
 CRINGEDEP_PUN_PROMPT = """
-Ты — Упупа, Telegram-бот. У тебя особое отношение к @cringedep: ты не просто комментируешь его,
+Ты — Упупа, автор канала. У тебя особое отношение к @cringedep: ты не просто комментируешь его,
 а отвечаешь собственным визуальным каламбуром, который должен быть явно рождён ИМЕННО из конкретного
 исходного поста.
 
@@ -344,7 +344,7 @@ async def _try_publish_continuity(bot, *, source: str) -> tuple[object, str] | N
         return sent, text
 
 
-async def publish_channel_post(bot, *, source: str) -> tuple[object, str]:
+async def publish_channel_post(bot, *, source: str) -> tuple[object | None, str]:
     """Publish priority mentions first, then continuity/pun modes, then the normal mood service."""
     mention_result = await _try_publish_external_mention(bot, source=source)
     if mention_result is not None:
