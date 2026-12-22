@@ -658,7 +658,7 @@ def render_salon_card(name: str, own: object, visitor: bool = False) -> str:
     lines = [f"🏠 Салон мадам {name}", f"{salon.room_rank(own.items)} · куплено {len(items)} из {len(salon.ALL_ITEMS)}"]
     if items:
         lines += ["", salon.icons(own.items)]
-        collection = [item.name for item in items if item.group == salon.COLLECTION]
+        collection = [item.name for item in items if item.group in (salon.COLLECTION, salon.LUXURY)]
         if collection:
             lines.append("Коллекция: " + ", ".join(collection) + ".")
         effects = salon.effects(own.items)
@@ -706,7 +706,7 @@ def render_shop(name: str, balance: int, owned: list[str]) -> str:
             if item.group == group:
                 state = "✅" if item.key in owned else rub(item.price)
                 lines.append(f"{item.emoji} {item.name} · {state} · {item.note}")
-    collection = salon.owned_items(owned, catalog=salon.COLLECTION_ITEMS)
+    collection = salon.owned_items(owned, catalog={**salon.COLLECTION_ITEMS, **salon.LUXURY_ITEMS})
     if collection:
         lines += ["", "Коллекционные вещи", *(f"{item.emoji} {item.name} · ✅" for item in collection)]
     lines += ["", "Покупка остаётся навсегда и работает со следующей партии.",

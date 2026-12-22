@@ -1283,3 +1283,47 @@ dialog p {
     max-height: 44svh;
   }
 }
+
+/* Premium collection, displayed separately from the instruments used in dreams. */
+.luxury-show,.luxury-rack {
+  border-radius: 20px;
+  border: 1px solid #b78a4566;
+  padding: clamp(14px,3vw,34px);
+  background: radial-gradient(ellipse at 18% 0%, #53452c90, transparent 56%), #101b16;
+  color: #fff0d6;
+  box-shadow: inset 0 0 45px #050b0866;
+}
+.luxury-show h2,.luxury-rack h2 {font-size:clamp(28px,4vw,48px);color:#ffe0a2}
+.luxury-count {margin-top:5px;color:#dcbd89;font-size:14px}
+.luxury-feature {display:grid;grid-template-columns: minmax(0,1.08fr) minmax(0,1fr);align-items:center;gap:clamp(14px,3vw,32px);margin-top:18px}
+.luxury-picture {display:block;width:100%;padding:0;border:1px solid #bc955b;border-radius:16px;overflow:hidden;background:#081411;box-shadow:0 12px 30px #0007}
+.luxury-picture img {display:block;width:100%;aspect-ratio:1;object-fit:cover;transition:transform .35s ease}
+.luxury-picture:hover img {transform:scale(1.045)}
+.luxury-copy {display:grid;gap:12px;justify-items:start}
+.luxury-copy h3 {font-size:clamp(26px,3vw,43px);line-height:1.04}
+.luxury-copy p {margin:0;color:#ead6b2}
+.luxury-price {font-size:clamp(22px,3vw,34px);font-weight:650;color:#ffdc91;letter-spacing:-.03em}
+.luxury-copy .primary {background:linear-gradient(115deg,#ffe2a0,#d3a062);color:#24190e;border-color:#ffe8b5;text-align:center;min-width:120px}
+.luxury-tabs,.luxury-shelf {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:18px}
+.luxury-tabs button,.luxury-shelf button {display:grid;gap:6px;min-width:0;padding:5px;background:#102019;border:1px solid #7f6c45;text-align:center;border-radius:10px}
+.luxury-tabs img,.luxury-shelf img {display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px}
+.luxury-tabs small,.luxury-shelf span {font-size:clamp(11px,1.7vw,15px);line-height:1.25;color:#efd4a7}
+.luxury-tabs button[aria-pressed=true],.luxury-shelf .luxury-new {border-color:#ffce85;box-shadow:0 0 18px #f4ba6c60}
+.luxury-rack {grid-column:1/-1}
+.luxury-rack .luxury-shelf {grid-template-columns:repeat(3,minmax(0,1fr))}
+.luxury-rack .luxury-shelf img {max-height:180px;object-fit:contain}
+@media(max-width:700px) {
+  .luxury-feature {grid-template-columns:minmax(0,1fr);margin-top:12px;gap:12px}
+  .luxury-picture {max-width:320px;margin:auto}
+  .luxury-copy {gap:7px}
+  .luxury-copy h3 {font-size:28px}
+  .luxury-tabs {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .luxury-tabs small {font-size:12px}
+  .luxury-rack .luxury-shelf {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .luxury-feature .luxury-picture img {animation:luxury-appear .45s ease-out}
+  .luxury-new {animation:luxury-glow 1s ease-out both}
+}
+@keyframes luxury-appear {from {opacity:.55;transform:scale(.97)}}
+@keyframes luxury-glow {from {filter:brightness(1.6);transform:translateY(-5px)}}

@@ -685,6 +685,7 @@ function salon() {
   room.append(frame, summary);
   el.append(room);
   if (state.salon.items.some(isRelic)) el.append(relicRack());
+  if (state.salon.items.some(isLuxury)) el.append(luxuryRack());
   if (state.salon.collection.length) {
     const purchases = node("details", "", "salon-purchases"),
       list = node("div", "", "gift-list");
@@ -784,8 +785,65 @@ const displayPositions = {
   cat: [93.3, 89.5, 12.4, 13.8],
 };
 
+const isLuxury = id => id.startsWith("luxury-");
+
+function luxuryRack(featured) {
+  const section = node("section", "", "luxury-rack");
+  const items = state.salon.collection.filter(item => isLuxury(item.id));
+  const shelf = node("div", "", "luxury-shelf");
+  section.append(node("h2", "Моя сокровищница"), shelf);
+  for (const item of items) {
+    const tile = button("", () => previewItem(item),
+      item.id === featured ? "luxury-new" : "");
+    tile.append(img(item.picture, ""), node("span", item.name));
+    shelf.append(tile);
+  }
+  return section;
+}
+
+function luxuryShow(group, catalog, featured) {
+  const section = node("section", "", "luxury-show");
+  const { items } = group;
+  const detail = node("div", "", "luxury-feature");
+  const tabs = node("div", "", "luxury-tabs");
+  const count = items.filter(item => state.salon.items.includes(item.id)).length;
+  function select(item) {
+    for (const tab of tabs.children) {
+      tab.setAttribute("aria-pressed", String(tab.dataset.item === item.id));
+    }
+    const picture = button("", () => previewItem(item), "luxury-picture");
+    picture.setAttribute("aria-label", "Рассмотреть " + item.name);
+    picture.append(img(item.picture, ""));
+    const info = node("div", "", "luxury-copy");
+    info.append(node("h3", item.name), node("p", item.note));
+    if (state.salon.items.includes(item.id)) {
+      info.append(node("strong", "✓ В вашей сокровищнице", "luxury-price"),
+        button("Рассмотреть", () => previewItem(item)));
+    } else {
+      const gap = item.price - Math.max(0, state.salon.balance);
+      info.append(node("strong", rubles(item.price), "luxury-price"));
+      if (gap > 0) info.append(node("p", "Не хватает " + rubles(gap), "muted"));
+      else info.append(button("Купить", () => confirmPurchase(item, catalog), "primary"));
+    }
+    detail.replaceChildren(picture, info);
+  }
+  for (const item of items) {
+    const tab = button("", () => select(item));
+    tab.dataset.item = item.id;
+    tab.setAttribute("aria-label", item.name);
+    tab.append(img(item.picture, ""), node("small", state.salon.items.includes(item.id) ? "✓ Куплено" : rubles(item.price)));
+    tabs.append(tab);
+  }
+  section.append(node("h2", "Сокровищница"),
+    node("p", count + " из " + items.length + " экспонатов в вашей коллекции", "luxury-count"),
+    detail, tabs);
+  select(items.find(item => item.id === featured) || items.find(item => !state.salon.items.includes(item.id)) || items[0]);
+  return section;
+}
+
 function previewItem(item) {
   if (isRelic(item.id)) return inspectRelic(item.id);
+  if (isLuxury(item.id)) return modal(item.name, img(item.picture, item.name, "object-preview"), node("p", item.note || ""));
   modal(item.name, img(item.picture, "", "object-preview"));
 }
 
@@ -804,7 +862,7 @@ function shopDisplay(total, featured) {
   room.append(background);
   let newItem;
   for (const item of owned) {
-    if (isRelic(item.id)) continue;
+    if (isRelic(item.id) || isLuxury(item.id)) continue;
     const [x, bottom, width, height] = displayPositions[item.id];
     const prop = button("", () => previewItem(item), "showroom-item");
     prop.setAttribute("aria-label", item.name);
@@ -849,6 +907,7 @@ function shopDisplay(total, featured) {
     zoom,
   );
   if (owned.some(item => isRelic(item.id))) section.append(relicRack(featured));
+  if (owned.some(item => isLuxury(item.id))) section.append(luxuryRack(featured));
   return { section, newItem };
 }
 
@@ -865,8 +924,10 @@ function renderShop(catalog, featured) {
       groups.reduce((sum, group) => sum + group.items.length, 0),
       featured,
     );
+  const luxury = groups.find(group => group.items.some(item => isLuxury(item.id)));
+  el.append(relicShow(catalog, featured));
+  if (luxury) el.append(luxuryShow(luxury, catalog, featured));
   el.append(
-    relicShow(catalog, featured),
     display.section,
     node("p", "Касса · " + rubles(state.salon.balance), "salon-balance"),
   );
@@ -874,7 +935,7 @@ function renderShop(catalog, featured) {
     el.append(node("p", "Локальная проверка · покупки за 0 ₽", "muted"));
   el.append(navigation);
   for (const { title, items } of groups) {
-    if (items.length && isRelic(items[0].id)) continue;
+    if (items.length && (isRelic(items[0].id) || isLuxury(items[0].id))) continue;
     const box = node("section", "", "shop-section"),
       grid = node("div", "", "grid");
     box.append(node("h2", title));
@@ -920,6 +981,7 @@ function renderShop(catalog, featured) {
     el.append(box);
   }
   mount("shop", el);
+  if (featured && isLuxury(featured)) el.querySelector(".luxury-show").scrollIntoView({block: "start"});
   display.newItem?.focus({ preventScroll: true });
 }
 function confirmPurchase(item, catalog) {
