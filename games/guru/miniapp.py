@@ -6,7 +6,7 @@ import secrets
 from copy import copy
 from dataclasses import replace
 
-from games.guru import ludmila_deck, salon, seance, seance_casebook, seance_engine as engine, seance_natal
+from games.guru import dreams, ludmila_deck, salon, seance, seance_casebook, seance_engine as engine, seance_natal
 from games.guru.miniapp_guests import GUESTS
 from games.guru.stories import STORIES_BY_ID
 
@@ -45,7 +45,8 @@ ITEM_NOTES = {
     "armchair": "Клиент садится в новое кресло в начале встречи.",
 }
 SHOP_GROUPS = {salon.PROPS: "Реквизит", salon.PROMO: "Реклама", salon.COMFORT: "Уют", salon.COLLECTION: "Коллекционные вещи"}
-ITEMS = salon.ALL_ITEMS
+SHOP_GROUPS = {dreams.GROUP: "Артефакты снов", **SHOP_GROUPS}
+ITEMS = {**salon.ALL_ITEMS, **dreams.RELICS}
 
 
 def room_picture(owned):
@@ -59,13 +60,13 @@ def room_picture(owned):
 
 
 def shop_picture(key):
-    return "display-zina.webp" if key == "zina" else f"object-{key}.jpg"
+    return f"display-{key}.webp" if key == "zina" or key in dreams.RELICS else f"object-{key}.jpg"
 
 
 def shop(catalog=ITEMS):
     return [{"title": title, "items": [
         {"id": item.key, "name": item.name, "price": item.price,
-         "picture": shop_picture(item.key), "note": ITEM_NOTES.get(item.key, item.note if group == salon.COLLECTION
+         "picture": shop_picture(item.key), "note": ITEM_NOTES.get(item.key, item.note if group in (salon.COLLECTION, dreams.GROUP)
                                                                    else "Появится на витрине лавки.")}
         for item in catalog.values() if item.group == group
     ]} for group, title in SHOP_GROUPS.items()]

@@ -1335,7 +1335,9 @@ def test_bare_guru_opens_the_menu_and_starts_nothing(bot, events):
     menu = open_menu(bot)
     assert current() is None, "меню не занимает чат"
     assert "Салон «Гуру»" in menu.text and menu.reply_to_message_id == 1
-    assert labels_of(menu) == ["Открыть дверь", "Мой салон", "Играть в чате"]
+    assert labels_of(menu) == ["Открыть дверь", "Мой салон", "📻 Частота 03:17", "🌙 Ловец снов", "Играть в чате"]
+    assert menu.reply_markup.inline_keyboard[1][1].url.endswith("?startapp=guru_dream")
+    assert menu.reply_markup.inline_keyboard[1][0].url.endswith("?startapp=guru_radio")
     assert menu.reply_markup.inline_keyboard[0][0].url.endswith("?startapp=guru_door")
     query = callback(bot, "guru:classic", user_id=PLAYER, message_id=42, chat_id=CHAT)
     asyncio.run(guru_salon.salon_callback(query))

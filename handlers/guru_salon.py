@@ -559,9 +559,12 @@ def _section(chat_id: int, user: Any, section: str) -> tuple[str, textui.Rows]:
     if section != "entrance":
         return textui.render_menu(_player_name(user), wallet, group), textui.menu_keyboard(group)
     return ("🕯 Салон «Гуру»\n\nЗа дверью посетитель. Примите его, рассмотрите знаки и решите, что сказать.\n\n"
-            "В салоне остаются письма клиентов. В живом приёме в группе можно погадать друг другу.",
+            "В салоне остаются письма клиентов. В живом приёме в группе можно погадать друг другу.\n\n"
+            "📻 Частота 03:17. Три посетителя за одну ночь. Кто звонит в студию голосом умершей ведущей?",
             [[("Открыть дверь", f"{GURU_APP_LINK}?startapp=guru_door"),
               ("Мой салон", f"{GURU_APP_LINK}?startapp=guru_salon")],
+             [("📻 Частота 03:17", f"{GURU_APP_LINK}?startapp=guru_radio"),
+              ("🌙 Ловец снов", f"{GURU_APP_LINK}?startapp=guru_dream")],
              [("Играть в чате", "guru:classic")]])
 
 
