@@ -160,6 +160,24 @@ def natal_view(session):
     return view
 
 
+def tarot_table(session):
+    """Keep faces down until opened and reveal only examined details."""
+    state = session.state
+    table = []
+    for index, card in enumerate(session.content.cards):
+        slot = {"place": card.place}
+        chosen = engine.find_reading(session.story, state.draft.readings.get(card.id, ""))
+        if chosen:
+            slot.update(art=card.art, title=card.title, reading=chosen[2].label)
+        if session.phase == "tarot" and session.card == index:
+            studied = engine.studied_on(state, card)
+            slot.update(active=True, hint=card.hint, limit=min(session.content.study_limit, len(card.symbols)),
+                        symbols=[{"title": symbol.title, "look": symbol.look if symbol in studied else None}
+                                 for symbol in card.symbols])
+        table.append(slot)
+    return table
+
+
 def scene(session, events, *, greeting_pending=False):
     view = seance.build_view(session)
     guest = GUESTS.get(session.story.id)
@@ -183,6 +201,8 @@ def scene(session, events, *, greeting_pending=False):
         opening_ids = [f"q:{next(i for i, q in enumerate(questions) if q.kind == kind)}" for kind in ("check", "open")]
     result = {"client": view.client, "story": view.story, "archetype": session.content.archetype,
             "phase": view.phase, "greetingPending": greeting_pending, "bonus": guest is not None,
+            "questionsLeft": max(0, session.content.question_limit - len(session.state.questions)),
+            "answering": any(event.kind == "voice" for event in events),
             "mood": session.state.mood, "art": card.art if card else None,
             "artTitle": card.title if card else None, "prompt": view.prompt,
             "screen": view.screen, "lines": lines, "heard": list(session.heard),
@@ -191,6 +211,8 @@ def scene(session, events, *, greeting_pending=False):
             "actions": [{"id": a.id, "label": a.label, "kind": a.kind} for a in view.actions if a.id != "heard"]}
     if guest:
         result.update(greeting=guest.greeting, visualClues=bool(guest.word))
+    if session.state.scene == "tarot" and session.phase in {"spread", "tarot", "tone"}:
+        result["table"] = tarot_table(session)
     if session.phase in {"palm", "word"}:
         result["palm"] = palm_view(session)
     if session.state.scene == "horoscope" and session.phase in {"horoscope", "forecast", "tone"}:

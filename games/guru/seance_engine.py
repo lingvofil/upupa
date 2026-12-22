@@ -345,10 +345,11 @@ def _need(condition: bool, why: str) -> None:
         raise ValueError(why)
 
 
-def ask(story: Story, s: State, question_id: str) -> None:
+def ask(story: Story, s: State, question_id: str, *, during_practice: bool = False) -> None:
     content = story.content
     question = next((item for item in content.questions if item.id == question_id), None)
-    _need(s.scene == "questions" and question is not None, "вопрос недоступен")
+    allowed = s.scene == "questions" or (during_practice and s.scene in METHODS)
+    _need(allowed and question is not None, "вопрос недоступен")
     _need(len(s.questions) < content.question_limit and question_id not in s.questions, "вопрос недоступен")
     s.questions.append(question_id)
     push(s, "you", "Ты", question.label)

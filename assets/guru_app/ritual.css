@@ -1,0 +1,151 @@
+.ritual,.greeting {
+  --honey:#ffd69b;
+  --jade:#123632;
+  background:#101f20;
+  color:#fff1dc;
+}
+.ritual .paper,.greeting-copy {
+  background:radial-gradient(ellipse at 0 0,#29484266,transparent 70%),#101f20;
+  color:#fff1dc;
+  padding:clamp(22px,3.8vw,56px);
+}
+.ritual .paper .meta,.ritual .ritual-note,.ritual .paper summary,.ritual .planet-list small {color:#ebc799}
+.ritual .paper .meta {font:600 12px system-ui;letter-spacing:.13em;text-transform:uppercase}
+.ritual .paper h2 {margin:8px 0 18px;font-size:clamp(34px,3.6vw,54px);text-wrap:balance}
+.ritual .speech:empty,.ritual .actions:empty {display:none}
+.ritual .speech,.greeting-copy .speech {font:clamp(19px,1.55vw,25px)/1.4 Georgia,serif}
+.ritual .speech p:has(+ p) {margin-bottom:12px}
+.ritual .paper button,.greeting-copy button {
+  color:#ffedd0;background:#203838;border:1px solid #69837b80;
+  border-radius:12px;transition:background .2s,border-color .2s;
+}
+.ritual .paper button:hover {border-color:#e5b370;background:#30504b}
+.ritual .paper .natal-aspects button[aria-pressed=true],
+.ritual .paper .palm-reading button[aria-pressed=true] {background:#f4d293;color:#23190e;border-color:#ffc878}
+.ritual .paper .primary,.greeting-copy .primary {
+  color:#2c1c11;background:linear-gradient(115deg,#fbdca0,#e2a565);
+  border-color:#ffdfaa;font-weight:650;
+}
+.ritual .paper .primary:hover {background:#ffe5ac}
+.ritual .paper .actions {display:grid;gap:8px}
+.ritual .paper .actions button {padding:14px 16px;line-height:1.4}
+.ritual .paper .quiet,.ritual .paper .back {background:none;border:0;color:#d0bfa5;padding-left:0}
+.ritual .paper .screen {border-color:#b99a6359;color:#ede0ca}
+.ritual .paper .natal-quote,.ritual .paper .natal-tension,.ritual .paper .palm-reading>div:not(:empty) {
+  color:#fff1dc;background:#06171980;border-color:#96774e;padding:14px;border-radius:12px;
+}
+.ritual .paper .guest-memory {
+  display:flex;align-items:center;gap:10px;padding:0 12px 0 0;
+  background:none;border:0;font:14px system-ui;margin-bottom:16px;color:#edce9c;
+}
+.guest-memory img {width:44px;height:44px;border-radius:50%;object-fit:cover;border:1px solid #ebc489}
+.ritual .instruments {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:18px}
+.ritual .paper .instrument {
+  display:flex;align-items:center;gap:10px;padding:10px;
+  background:radial-gradient(circle at 20% 60%,#a4804066,transparent 55%),#152827;
+  border-color:#b8925b96;font:600 clamp(18px,1.55vw,25px)/1.05 var(--serif);
+}
+.instrument img {width:32%;max-height:76px;object-fit:contain;filter:drop-shadow(0 4px 6px #0009)}
+.ritual .stage-art,.greeting-art {position:sticky;top:0;height:calc(100svh - 70px);align-self:start}
+@media(min-width:701px) {
+  .ritual .stage-art {min-height: min-content; height: max(540px, calc(100svh - 70px))}
+}
+.ritual .visitor-stage,.greeting-art {padding:0;display:block;overflow:hidden}
+.ritual .visitor-stage img,.greeting .greeting-art img {
+  width:100%;height:100%;max-height:none;max-width:none;object-fit:cover;object-position:50% 30%;
+  border:none;border-radius:0;display:block;
+}
+.ritual .visitor-stage::after,.greeting-art::after {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(0deg,#101f20,transparent 30%),linear-gradient(270deg,#101f2099,transparent 22%);
+}
+.ritual .stage-art .plate {display:block;bottom:6%;z-index:2;font:600 36px var(--serif);background:none;color:#fff4d8;text-shadow:0 2px 6px black}
+.ritual .stage-art:is(.divination,.wheel-stage,.palm-stage) {
+  padding:18px 12px;align-content:center;gap:18px;
+  background:radial-gradient(ellipse,#275047b3,#081b1bf5 78%),var(--salon-scene) center/cover;
+}
+.ritual .stage-art:not(.visitor-stage)::before {
+  content:"";position:absolute;width:86%;aspect-ratio:1;border:1px solid #fbd29644;
+  border-radius:50%;outline:1px dashed #e2bc7855;outline-offset:12px;pointer-events:none;z-index:-1;
+  box-shadow:0 0 0 46px #f7c38108,0 0 0 47px #dfb97721;
+}
+.fan {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2%;width:min(100%,640px);padding:0 1%;align-items:start}
+.fan>strong {grid-column:1/-1;text-align:center;font:600 clamp(24px,3vw,42px) var(--serif);margin-bottom:8%}
+.fan .slot {display:grid;gap:10px;background:none;border:0;min-width:0;padding:0;text-align:center;opacity:1;font-size:14px}
+.slot strong {font:600 clamp(16px,1.55vw,23px)/1.12 var(--serif);color:#ffe3b4}
+.slot small {line-height:1.3}
+.silk-card {
+  position:relative;display:grid;place-items:center;aspect-ratio:2/3;width:100%;border-radius:8%;
+  color:#ffd69b;box-shadow:0 12px 24px #0008,inset 0 0 24px #0e0a09;border:2px solid #ce9c60;
+  background:repeating-radial-gradient(circle,#fff1bc17 0 1px,transparent 1px 9px),
+    radial-gradient(ellipse,#94442b,#401c21 75%);transition:transform .25s;
+}
+.slot:nth-child(2) .silk-card {transform:rotate(-7deg) translateY(3%)}
+.slot:nth-child(4) .silk-card {transform:rotate(7deg) translateY(3%)}
+.silk-card::before {content:"";position:absolute;inset:5%;border:3px double #f1c782aa;border-radius:6%;pointer-events:none}
+.silk-card i {font:normal clamp(38px,6vw,80px) Georgia;outline:1px solid #ecc17e;border-radius:50%;padding:5%;line-height:1}
+.silk-card img {width:94%;border-radius:5%;box-shadow:0 0 0 1px #e6bb7c}
+.slot:enabled:is(:hover,:focus-visible) .silk-card {transform:translateY(-8%);box-shadow:0 0 28px #e6ba6970}
+.card-study {display:grid;justify-items:center;gap:10px;width:min(91%,54svh,460px)}
+.painting,.palm-zoomer,.ritual .wheel {touch-action:none;user-select:none;cursor:grab}
+.painting {position:relative;width:100%;box-shadow:0 0 0 3px #1c1916,0 0 0 4px #d8aa6d,0 15px 40px #000b;border-radius:10px}
+.painting img {display:block;width:100%;border-radius:inherit}
+.detail-pin {
+  position:absolute;transform:translate(-50%,-50%);border-radius:50%;padding:0;min-height:40px;width:40px;
+  text-align:center;background:#101613be;border:1px solid #ffe6a4;color:#fff2c7;
+  box-shadow:0 0 0 4px #160f0c55,0 0 20px #ffc55a77;font-weight:bold;
+}
+.detail-pin.near,.detail-pin:hover {color:#321e0c;background:#ffd48d}
+.detail-pin:disabled {opacity:.25}
+.glass {
+  width:38%;aspect-ratio:1;position:absolute;transform:translate(-50%,-50%);pointer-events:none;
+  z-index:5;border-radius:50%;border:4px double #ffda95;box-shadow:0 8px 18px #000a,inset 0 0 14px #0008;
+  background-repeat:no-repeat;background-color:#172421;
+}
+.ritual .enlarge {border:none;background:none;text-align:center;color:#ffdfa7;font:600 25px var(--serif)}
+.inspection-label,.orbit-label {display:block;text-align:center;color:#ffdc9c;font-size:14px;min-height:22px}
+.ritual .palm-frame {position:relative;border:1px solid #bf985c;border-radius:16px}
+.palm-frame .inspection-label {position:absolute;inset:auto 0 0;background:#071616db;padding:6px;pointer-events:none;z-index:2}
+.ritual .palm-reset {top:3px;bottom:auto}
+.ritual .wheel {width:min(88%,410px,58svh)}
+.ritual .wheel-rotor {box-shadow:0 1px 14px #0c0c0c,inset 0 0 24px #14211e}
+.ritual .planet {box-shadow:0 0 15px #e4a95748}
+.interpret,.interpret section {display:grid;gap:10px}
+.interpret strong {color:#edc897;font-size:14px}
+.interpret section {padding:14px 0;border-top:1px solid #b3906055}
+.interpret h3 {color:#fbd498}
+.ritual .interpret .meaning {background:#284e45}
+.ritual .interpret .meaning::before {content:"✧  ";color:#ffc984}
+.ritual .interpret .study-option {border-style:dashed}
+.ritual[data-phase=tarot] .actions {margin-top:16px}
+@media(min-width:701px) and (max-width:980px) {
+  .ritual .instruments {grid-template-columns:1fr}
+}
+@media(max-width:700px) {
+  .ritual .stage-art,.greeting-art {position:relative;top:auto;height:auto;min-height:0}
+  .ritual .stage-art.visitor-stage,.greeting .greeting-art {height:clamp(200px,36svh,360px);padding:0}
+  .ritual .stage-art .plate {left:16px;bottom:4%;font-size:30px}
+  .ritual .paper,.greeting-copy {padding:16px 17px calc(28px + env(safe-area-inset-bottom))}
+  .ritual .paper h2 {font-size:30px;margin-bottom:10px}
+  .ritual .paper .guest-memory {float:right;margin:-6px 0 5px 5px;max-width:58%;font-size:12px}
+  .ritual .paper h2 {clear:both}
+  .guest-memory img {width:36px;height:36px}
+  .ritual .stage-art:is(.divination,.wheel-stage,.palm-stage) {padding:14px;gap:8px}
+  .card-study {width:min(83%,36svh);gap:8px}
+  .ritual .wheel {width:min(83%,34svh)}
+  .ritual .palm-tool {width:min(96%,40svh)}
+  .ritual .paper .instrument {font-size:clamp(15px,4.4vw,18px);gap:5px;padding:8px}
+  .fan {padding:8px 1% 18px}
+  .fan .slot {font-size:13px}
+  .ritual .speech {font-size:18px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .ritual .speech,.interpret section {animation:on-air .38s ease-out}
+  .ritual .stage-art:not(.visitor-stage)::before {animation:orbit 100s linear infinite}
+  .silk-card {animation:draw-in .45s backwards}
+  .slot:nth-child(3) .silk-card {animation-delay:.06s}
+  .slot:nth-child(4) .silk-card {animation-delay:.12s}
+  .painting.opening {animation:unfold .44s ease-out}
+}
+@keyframes draw-in {from {opacity:0;translate:0 30px}}
+@keyframes unfold {from {transform:perspective(900px) rotateY(-80deg);opacity:.2}}

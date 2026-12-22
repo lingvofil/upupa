@@ -31,7 +31,7 @@ def _live_palm(hand):
 async def serve_guru(request):
     asset = request.query.get("asset", "index.html")
     if asset in {"index.html", "app.js", "live.js", "effects.js", "style.css", "salon.woff2",
-                 "radio.js", "radio.css", "dreams.js", "dreams.css"}:
+                 "radio.js", "radio.css", "dreams.js", "dreams.css", "ritual.js", "ritual.css"}:
         path = ASSETS / asset
     elif match := re.fullmatch(r"live-palm-(standard|earth|air|fire|water)\.jpg", asset):
         hand = match[1]
