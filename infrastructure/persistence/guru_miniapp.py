@@ -73,9 +73,9 @@ def _money(db, owner, history, purchases):
     chat = db.execute("""SELECT coalesce(sum(balance), 0), coalesce(sum(earned), 0),
         coalesce(sum(lost), 0), coalesce(sum(spent), 0) FROM chat_balances WHERE owner=?""", (owner,)).fetchone()
     fees = [row["fee"] for row in history]
-    income = db.execute("SELECT income FROM dream_paths WHERE owner=?", (owner,)).fetchone()
+    income = db.execute("SELECT income, album FROM dream_paths WHERE owner=?", (owner,)).fetchone()
     if income:
-        fees.append(income[0])
+        fees.append(dreams.corrected_income(income[0], json.loads(income[1])))
     cost = sum(purchases.values())
     return {"balance": chat[0] + sum(fees) - cost,
             "earned": chat[1] + sum(fee for fee in fees if fee > 0),
@@ -309,6 +309,7 @@ class GuruVisits:
             current = None
             saved = db.execute("SELECT game, income, album FROM dream_paths WHERE owner=?", (user_id,)).fetchone()
             game, income, album = (json.loads(saved[0]), saved[1], json.loads(saved[2])) if saved else (None, 0, {})
+            income = dreams.corrected_income(income, album)
             if op == "dream":
                 action = command.get("action")
                 if action == "begin" and (not game or game["result"]):
@@ -317,11 +318,13 @@ class GuruVisits:
                 elif game:
                     dreams.play(game, action, command.get("value"), purchases)
                     if game["result"]:
-                        fee = game["result"]["fee"]
+                        fee = dreams.ending_fee(game, album)
+                        game["result"]["fee"] = fee
                         income += fee
-                        if fee:
+                        score = game["result"]["score"]
+                        if score:
                             key = f'{game["index"]}-{game["found"]}'
-                            album[key] = max(fee, album.get(key, 0))
+                            album[key] = max(score, album.get(key, 0))
                 else:
                     raise ValueError("Сначала откройте сон.")
                 db.execute("INSERT OR REPLACE INTO dream_paths VALUES (?, ?, ?, ?)",
@@ -396,8 +399,8 @@ class GuruVisits:
             opened = {row["story"] for row in history} | _seen_bonus(db, user_id)
             result = {"rev": rev, "current": current, "history": history, "count": len(miniapp.STORIES),
                       "radio": _radio(db, user_id),
-                      "dream": dreams.view(game), "dreamIncome": income,
-                      "album": [{"name": dreams.TALES[i][1], "text": dreams.TALES[i][j+2], "fee": album[f"{i}-{j}"]}
+                      "dream": dreams.view(game, album), "dreamIncome": income,
+                      "album": [{"name": dreams.TALES[i][1], "text": dreams.TALES[i][j+2], "score": album[f"{i}-{j}"]}
                                 for i in range(len(dreams.TALES)) for j in (2, 3) if f"{i}-{j}" in album],
                       "dreamCount": len(dreams.TALES) * 2,
                       "relics": miniapp.shop(self.shop_items)[0]["items"],

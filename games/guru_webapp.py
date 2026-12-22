@@ -37,6 +37,8 @@ async def serve_guru(request):
         hand = match[1]
         picture = await asyncio.to_thread(_live_palm, None if hand == "standard" else hand)
         return web.Response(body=picture, content_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+    elif re.fullmatch(r"radio-(?:nika-crowd|nika-home|lev-start|lev-end|ida-nika|ida-room)\.wav", asset):
+        path = ASSETS / "art" / asset
     elif re.fullmatch(r"[a-z][a-z-]*\.(?:jpg|webp)", asset):
         path = ASSETS / "art" / asset
     else:
