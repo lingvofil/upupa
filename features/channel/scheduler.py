@@ -14,6 +14,7 @@ from features.channel import external_mentions, reposts
 from features.channel.cringedep_service import CHANNEL_TARGET, publish_channel_post
 from features.channel.mood import burst_probability, daily_post_target, get_current_mood
 from features.channel.polls import process_due_polls
+from features.channel.life import process_followup
 from features.channel.storage import load_schedule, save_schedule
 
 MOSCOW_TZ = pytz.timezone("Europe/Moscow")
@@ -299,6 +300,10 @@ async def channel_scheduler_loop(bot) -> None:
         try:
             now = datetime.now(MOSCOW_TZ)
             await process_due_polls(bot, channel_target=CHANNEL_TARGET)
+            try:
+                await process_followup(bot, now=now)
+            except Exception:
+                logging.warning("[channel] followup failed; will retry", exc_info=True)
             state = await asyncio.to_thread(_get_schedule_for_now, now)
             changed = False
 
@@ -310,7 +315,7 @@ async def channel_scheduler_loop(bot) -> None:
                     continue
 
                 try:
-                    await publish_channel_post(bot, source="scheduled")
+                    sent, _ = await publish_channel_post(bot, source="scheduled")
                 except Exception as exc:
                     logging.error("[channel] scheduled post failed: %s", exc, exc_info=True)
                     retry_at = now + timedelta(minutes=RETRY_MINUTES)
@@ -320,6 +325,8 @@ async def channel_scheduler_loop(bot) -> None:
                         slot.update(done=True, missed=True)
                 else:
                     slot["done"] = True
+                    if sent is None:
+                        slot["skipped"] = True
                 changed = True
 
             if changed:

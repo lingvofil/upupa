@@ -38,7 +38,7 @@ def test_persona_does_not_prime_recurring_threads():
     for word in ("голуб", "мухтар", "удод", "батя", "народ", "главн"):
         assert word not in persona
     assert "признани" in persona
-    assert "характер, а не тема" in persona
+    assert "показывай противоречия поступками" in persona
     assert {thread["name"] for thread in CHARACTER_THREADS} >= {"people", "ambition", "rival", "pigeons"}
 
 

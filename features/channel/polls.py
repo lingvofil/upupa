@@ -36,6 +36,8 @@ _processing_lock = asyncio.Lock()
 POLL_PROMPT = """
 Ты иногда вместо обычного поста устраиваешь в своём Telegram-канале анонимный опрос.
 Придумай один короткий опрос в характере Упупы: живой, хулиганский, абсурдный или слегка ехидный.
+Если у тебя сейчас есть личная затея или нерешённый вопрос, иногда позволь подписчикам повлиять
+на её исход. Выбор должен действительно что-то менять в твоей дальнейшей жизни, даже если ты недоволен.
 Это не социологическое исследование и не просьба аудитории выбрать тему для полезного контента.
 Чередуй темы: нелепые решения, состояния, еда, улица, музыка, работа, интернет, тело, привычки,
 воображаемые правила и случайные человеческие ритуалы. Не делай бытовую технику и мебель постоянной темой
@@ -59,7 +61,8 @@ REFLECTION_PROMPT = """
 читателю уже виден контекст. Это не отчёт и не перечисление статистики:
 заметь самый смешной, неожиданный или показательный результат и сделай свой вывод. Можно спорить с
 подписчиками, обижаться, торжествовать, менять мнение или объявить результат законом природы. Разрешён мат.
-Если голосов не было, тоже отреагируй на это. Не выдумывай цифры и не называй людей.
+Если опрос был решением о твоей жизни или проекте, отреагируй поступком, изменением плана или обещанием,
+которое можно выполнить позже. Если голосов не было, тоже отреагируй на это. Не выдумывай цифры и не называй людей.
 Жёсткий максимум — 240 символов. Не добавляй заголовок и не объясняй контекст служебным языком.
 """.strip()
 
@@ -109,12 +112,19 @@ def _has_active_poll(state: dict) -> bool:
     return any(item.get("status") == "active" for item in state.get("polls", []))
 
 
+def _eligible_for_poll(published_posts: list[dict], state: dict) -> bool:
+    return (not _has_active_poll(state)
+            and len(published_posts) >= int(state.get("next_eligible_post_count") or 0))
+
+
+async def can_publish_poll(published_posts: list[dict]) -> bool:
+    async with _state_lock:
+        state = await asyncio.to_thread(_read_state)
+        return _eligible_for_poll(published_posts, state)
+
+
 def _should_try_poll(published_posts: list[dict], state: dict, *, rng=random) -> bool:
-    if _has_active_poll(state):
-        return False
-    if len(published_posts) < int(state.get("next_eligible_post_count") or 0):
-        return False
-    return rng.random() < POLL_PROBABILITY
+    return _eligible_for_poll(published_posts, state) and rng.random() < POLL_PROBABILITY
 
 
 def _parse_poll_plan(raw: str) -> tuple[str, list[str]] | None:
@@ -139,6 +149,10 @@ def _parse_poll_plan(raw: str) -> tuple[str, list[str]] | None:
 def _validate_poll_plan(question: str, options: list[str]) -> str | None:
     question = question.strip()
     clean_options = [option.strip() for option in options]
+    from features.channel.service import reveals_technical_identity
+
+    if any(reveals_technical_identity(item) for item in [question, *clean_options]):
+        return "убери упоминание технической природы"
     if not question:
         return "пустой вопрос"
     if len(question) > MAX_QUESTION_LENGTH:
@@ -180,9 +194,15 @@ async def prepare_poll(published_posts: list[dict], mood: dict, *, rng=random) -
 
     from AI.summarize import _generate_with_active_model
 
+    from features.channel.life import private_context
+
     retry_note = ""
     for attempt in range(1, MAX_GENERATION_ATTEMPTS + 1):
-        raw = await _generate_with_active_model(_poll_prompt(mood, retry_note), str(SPECIAL_CHAT_ID))
+        prompt = _poll_prompt(mood, retry_note)
+        private = private_context(published_posts)
+        if private:
+            prompt += "\n\n" + private
+        raw = await _generate_with_active_model(prompt, str(SPECIAL_CHAT_ID))
         parsed = _parse_poll_plan(raw or "")
         if parsed is None:
             reason = "нужны строки ВОПРОС и 2–4 строки ВАРИАНТ"
@@ -234,6 +254,32 @@ async def register_published_poll(
         await asyncio.to_thread(_write_state, state)
 
 
+async def publish_poll(bot, *, channel_target: str, plan: dict, mood: dict,
+                       source: str, published_count_before: int, life_action: str | None = None):
+    from features.channel import service as base
+
+    sent = await bot.send_poll(
+        channel_target, question=plan["question"], options=plan["options"],
+        is_anonymous=True, allows_multiple_answers=False,
+    )
+    metadata = {
+        "post_kind": "poll", "chat_context_used": False,
+        "poll_question": plan["question"], "poll_options": plan["options"], "poll_anonymous": True,
+        "mood": mood.get("name"), "mood_posts_left": mood.get("posts_left"),
+    }
+    if life_action:
+        metadata["life_action"] = life_action
+    await base._store_published_post(sent, source=source, text=plan["question"], metadata=metadata)
+    try:
+        await register_published_poll(
+            sent, plan=plan, source=source, published_count_before=published_count_before,
+        )
+    except Exception:
+        logging.error("[channel] poll published but lifecycle state was not saved message_id=%s",
+                      getattr(sent, "message_id", None), exc_info=True)
+    return sent
+
+
 def _extract_results(poll) -> tuple[list[dict], int]:
     results: list[dict] = []
     total = int(getattr(poll, "total_voter_count", 0) or 0)
@@ -261,6 +307,10 @@ def _validate_reflection(text: str) -> str | None:
         return "пустая реакция"
     if len(clean) > MAX_REFLECTION_LENGTH:
         return f"реакция длиннее {MAX_REFLECTION_LENGTH} символов"
+    from features.channel.service import reveals_technical_identity
+
+    if reveals_technical_identity(clean):
+        return "убери упоминание технической природы"
     lowered = clean.casefold()
     if "http://" in lowered or "https://" in lowered:
         return "реакция содержит ссылку"

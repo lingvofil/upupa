@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 STATE_FILES = (
     "channel_posts.json",
     "channel_mood.json",
+    "channel_life.json",
     "channel_polls.json",
     "channel_external_mentions.json",
     "channel_reposts.json",
@@ -52,6 +53,12 @@ class DryRunBot:
     async def send_voice(self, _target, **_kwargs):
         return self._sent()
 
+    async def edit_message_text(self, *, message_id, **_kwargs):
+        return SimpleNamespace(message_id=message_id)
+
+    async def pin_chat_message(self, *_args, **_kwargs):
+        return True
+
     async def send_poll(self, _target, **_kwargs):
         return SimpleNamespace(message_id=self._sent().message_id, poll=SimpleNamespace(id="dry-run"))
 
@@ -65,6 +72,7 @@ def _redirect_state(sandbox: Path, data_dir: Path) -> None:
             shutil.copy(source, sandbox / name)
     storage.POSTS_FILE = sandbox / "channel_posts.json"
     storage.MOOD_FILE = sandbox / "channel_mood.json"
+    storage.LIFE_FILE = sandbox / "channel_life.json"
     storage.SCHEDULE_FILE = sandbox / "channel_schedule.json"
     polls.POLL_STATE_FILE = sandbox / "channel_polls.json"
     external_mentions.MENTION_STATE_FILE = sandbox / "channel_external_mentions.json"
@@ -124,7 +132,11 @@ async def _run(count: int) -> int:
     for index in range(1, count + 1):
         known = len(storage.load_posts())
         try:
-            await cringedep_service.publish_channel_post(bot, source="dry-run")
+            sent, _ = await cringedep_service.publish_channel_post(bot, source="scheduled")
+            if sent is None:
+                print(f"{index:02d}. ТИШИНА", flush=True)
+            elif len(storage.load_posts()) == known:
+                print(f"{index:02d}. ПРАВКА {sent.message_id}", flush=True)
         except Exception as exc:
             failures += 1
             print(f"{index:02d}. НЕ ПОЛУЧИЛОСЬ: {exc}", flush=True)

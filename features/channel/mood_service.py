@@ -7,7 +7,7 @@ import logging
 import random
 import re
 
-from features.channel import chat_context, dreams, polls, reposts, screams, verses, voice_posts
+from features.channel import chat_context, dreams, life, polls, reposts, screams, verses, voice_posts
 from features.channel import service as base
 from features.channel.mood import (
     consume_mood_post,
@@ -148,6 +148,9 @@ def _build_prompt(
         )
         prompt = prompt.replace("\n\nТЕКУЩИЙ ПОСТ:", f"{grounding_block}\n\nТЕКУЩИЙ ПОСТ:", 1)
 
+    private = life.private_context(recent_posts)
+    if private:
+        prompt = prompt.replace("\n\nТЕКУЩИЙ ПОСТ:", f"\n\n{private}\n\nТЕКУЩИЙ ПОСТ:", 1)
     return prompt
 
 
@@ -439,7 +442,7 @@ async def _consume_after_publish(mood: dict, message_id: int | None) -> None:
         )
 
 
-async def publish_channel_post(bot, *, source: str) -> tuple[object, str]:
+async def publish_channel_post(bot, *, source: str) -> tuple[object | None, str]:
     """Publish one mood-aware text, image or poll and advance mood only after success."""
     async with base._publish_lock:
         published_posts = await asyncio.to_thread(base.load_posts)
@@ -467,41 +470,10 @@ async def publish_channel_post(bot, *, source: str) -> tuple[object, str]:
                 poll_plan = None
 
             if poll_plan is not None:
-                sent = await bot.send_poll(
-                    CHANNEL_TARGET,
-                    question=poll_plan["question"],
-                    options=poll_plan["options"],
-                    is_anonymous=True,
-                    allows_multiple_answers=False,
+                sent = await polls.publish_poll(
+                    bot, channel_target=CHANNEL_TARGET, plan=poll_plan, mood=mood,
+                    source=source, published_count_before=len(published_posts),
                 )
-                metadata = {
-                    "post_kind": "poll",
-                    "chat_context_used": False,
-                    "poll_question": poll_plan["question"],
-                    "poll_options": poll_plan["options"],
-                    "poll_anonymous": True,
-                    **_mood_metadata(mood),
-                }
-                await base._store_published_post(
-                    sent,
-                    source=source,
-                    text=poll_plan["question"],
-                    metadata=metadata,
-                )
-                try:
-                    await polls.register_published_poll(
-                        sent,
-                        plan=poll_plan,
-                        source=source,
-                        published_count_before=len(published_posts),
-                    )
-                except Exception as exc:
-                    logging.error(
-                        "[channel] poll published but lifecycle state was not saved message_id=%s: %s",
-                        getattr(sent, "message_id", None),
-                        exc,
-                        exc_info=True,
-                    )
                 await _consume_after_publish(mood, getattr(sent, "message_id", None))
                 return sent, poll_plan["question"]
 
@@ -585,6 +557,14 @@ async def publish_channel_post(bot, *, source: str) -> tuple[object, str]:
                     await base._store_published_post(sent, source=source, text=caption, metadata=metadata)
                     await _consume_after_publish(mood, getattr(sent, "message_id", None))
                     return sent, caption
+
+        if source in {"scheduled", "manual"} and forced_chat_episode is None:
+            decision = await life.publish_decision(bot, published_posts, mood, source=source)
+            if decision is not None:
+                sent, text = decision
+                if sent is not None:
+                    await _consume_after_publish(mood, getattr(sent, "message_id", None))
+                return decision
 
         text, metadata = await generate_channel_post(
             mood,

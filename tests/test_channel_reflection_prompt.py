@@ -9,8 +9,8 @@ def test_channel_persona_prefers_one_readable_thought_over_random_noise():
     assert "одна понятная мысль" in persona
     assert "бессвязность" in persona
     assert "не цель" in persona
-    assert "рефлексировать" in persona
-    assert "второе должно продолжать" in persona
+    assert "второе предложение" in persona
+    assert "может обойтись без шутки" in persona
 
 
 def test_channel_persona_prefers_active_absurdity_and_treats_gloom_as_rare():
@@ -44,7 +44,7 @@ def test_absurd_mode_can_rarely_shout_without_becoming_noise():
     assert "капсом" in instruction
     assert "прокричать" in instruction
     assert "не превращай это в постоянный приём" in instruction
-    assert "не набор случайных слов" in instruction
+    assert "набор случайных слов" in instruction
 
 
 def test_chat_and_functionality_modes_are_more_reflective_without_new_logic():
