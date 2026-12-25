@@ -64,6 +64,7 @@ lab_experiments.json
 lab_events.jsonl
 guru_wallets.json
 guru_visits.db*
+sms_routes.db*
 sasulka_ranking.db*
 pidorenko_history.json
 /dialogue_background.mp3

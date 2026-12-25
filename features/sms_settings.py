@@ -2,6 +2,7 @@ import asyncio
 import os
 import logging
 import re
+import sqlite3
 from collections import deque
 from datetime import datetime, timedelta
 from aiogram import Bot, types
@@ -11,6 +12,7 @@ from core.history_store import get_history_repository
 from core.paths import SMS_DISABLED_CHATS_PATH, USER_MESSAGES_LOG_PATH
 from core.settings import SPECIAL_CHAT_ID
 from core.state import sms_disabled_chats
+from features.sms_routes import SmsRoute, remember_delivery
 
 LOG_FILE = str(USER_MESSAGES_LOG_PATH)
 
@@ -274,7 +276,6 @@ async def process_enable_sms(chat_id, user_id, bot):
 
 
 async def process_send_sms(message: types.Message, chat_list: list, bot: Bot):
-    chat_id = str(message.chat.id)
     is_reply = message.reply_to_message is not None
 
     command_text = message.text or message.caption
@@ -313,14 +314,9 @@ async def process_send_sms(message: types.Message, chat_list: list, bot: Bot):
             await message.reply("Это хуесосы-бирюки, не принимают СМС, блядь")
             return
 
-        source_chat_title = message.chat.title or "Неизвестный чат"
-        source_chat_number = next(
-            (i + 1 for i, chat in enumerate(filtered_chats) if str(chat["id"]) == chat_id),
-            "❓",
-        )
-
-        formatted_message = f'Вам песьмо из чата "{source_chat_title}" (Чат #{source_chat_number}):\n\n{text_message}'
-        await bot.send_message(target_chat_id, formatted_message)
+        formatted = _format_delivery(message, filtered_chats, text_message, media=False)
+        delivered = await bot.send_message(target_chat_id, formatted)
+        await _remember_delivery(delivered, message)
         await message.reply(f"Песьмо отправлено в чат {filtered_chats[chat_index]['title']}!")
 
     except ValueError:
@@ -332,14 +328,13 @@ async def process_send_sms(message: types.Message, chat_list: list, bot: Bot):
 
 async def process_send_mms(message: types.Message, chat_list_param: list, bot: Bot):
     chat_list = chat_list_param
-    chat_id = str(message.chat.id)
 
     is_reply = message.reply_to_message is not None
 
     command_text = message.text or message.caption
     parts = command_text.split(maxsplit=2)
 
-    if len(parts) < 2 and not is_reply:
+    if len(parts) < 2:
         await message.reply("эээ далбаеб: ммс <номер чата> (и прикрепи медиафайл)")
         return
 
@@ -358,56 +353,13 @@ async def process_send_mms(message: types.Message, chat_list_param: list, bot: B
             await message.reply("Это хуесосы-бирюки, не принимают ММС, блядь")
             return
 
-        source_chat_title = message.chat.title or "Неизвестный чат"
-        source_chat_number = next(
-            (i + 1 for i, chat in enumerate(filtered_chats) if str(chat["id"]) == chat_id),
-            "❓",
-        )
         user_text = parts[2] if len(parts) > 2 else ""
-        caption = f'Вам аткрытка из чата "{source_chat_title}" (Чат #{source_chat_number}):\n\n{user_text}'
-
-        media = None
+        caption = _format_delivery(message, filtered_chats, user_text, media=True)
         message_to_forward = message.reply_to_message if is_reply else message
+        delivered = await _send_media(bot, target_chat_id, message_to_forward, caption)
 
-        if message_to_forward.photo:
-            media = message_to_forward.photo[-1].file_id
-            await bot.send_photo(target_chat_id, media, caption=caption)
-        elif message_to_forward.video:
-            media = message_to_forward.video.file_id
-            await bot.send_video(target_chat_id, media, caption=caption)
-        elif message_to_forward.video_note:
-            media = message_to_forward.video_note.file_id
-            await bot.send_video_note(target_chat_id, media)
-        elif message_to_forward.animation:
-            media = message_to_forward.animation.file_id
-            await bot.send_animation(target_chat_id, media, caption=caption)
-        elif message_to_forward.audio:
-            media = message_to_forward.audio.file_id
-            await bot.send_audio(target_chat_id, media, caption=caption)
-        elif message_to_forward.voice:
-            media = message_to_forward.voice.file_id
-            await bot.send_voice(target_chat_id, media, caption=caption)
-        elif message_to_forward.document:
-            media = message_to_forward.document.file_id
-            await bot.send_document(target_chat_id, media, caption=caption)
-        elif message_to_forward.sticker:
-            media = message_to_forward.sticker.file_id
-            await bot.send_sticker(target_chat_id, media)
-        elif message_to_forward.poll:
-            poll = message_to_forward.poll
-            await bot.send_poll(
-                chat_id=target_chat_id,
-                question=poll.question,
-                options=[option.text for option in poll.options],
-                type='quiz' if poll.type == 'quiz' else 'regular',
-                correct_option_id=poll.correct_option_id if poll.type == 'quiz' else None,
-                explanation=poll.explanation,
-                is_anonymous=poll.is_anonymous,
-                allows_multiple_answers=poll.allows_multiple_answers
-            )
-            media = "poll"
-
-        if media:
+        if delivered is not None:
+            await _remember_delivery(delivered, message)
             await message.reply(f"Аткрытка отправлена в чат {filtered_chats[chat_index]['title']}!")
         else:
             await message.reply("Ошибка блядь: не удалось найти медиа для отправки.")
@@ -417,3 +369,80 @@ async def process_send_mms(message: types.Message, chat_list_param: list, bot: B
     except Exception as e:
         logging.error(f"Ошибка при отправке аткрытки в чат: {e}")
         await message.reply("Не удалось отправить медиа. Возможно, я хуисос")
+
+
+_CAPTIONED_MEDIA = ("photo", "video", "animation", "audio", "voice", "document")
+_UNCAPTIONED_MEDIA = ("video_note", "sticker")
+
+
+def has_sms_media(message: types.Message) -> bool:
+    return any(getattr(message, kind) for kind in (*_CAPTIONED_MEDIA, *_UNCAPTIONED_MEDIA, "poll"))
+
+
+def _format_delivery(message: types.Message, numbered_chats: list, text: str, *, media: bool) -> str:
+    source_title = message.chat.title or "Неизвестный чат"
+    source_number = next(
+        (i for i, chat in enumerate(numbered_chats, 1) if str(chat["id"]) == str(message.chat.id)),
+        "❓",
+    )
+    label = "аткрытка" if media else "песьмо"
+    return f'Вам {label} из чата "{source_title}" (Чат #{source_number}):\n\n{text}'
+
+
+async def _remember_delivery(delivered: types.Message, source: types.Message) -> None:
+    if delivered.chat.id == source.chat.id:
+        return
+    try:
+        await asyncio.to_thread(remember_delivery, delivered, source)
+    except sqlite3.Error:
+        logging.exception("Не удалось сохранить адрес для ответа на СМС/ММС")
+
+
+async def _send_media(
+    bot: Bot, target_chat_id: str | int, message: types.Message, caption: str, **kwargs
+) -> types.Message | None:
+    for kind in (*_CAPTIONED_MEDIA, *_UNCAPTIONED_MEDIA):
+        media = getattr(message, kind)
+        if media:
+            file_id = media[-1].file_id if kind == "photo" else media.file_id
+            if kind in _CAPTIONED_MEDIA:
+                kwargs["caption"] = caption
+            return await getattr(bot, f"send_{kind}")(target_chat_id, file_id, **kwargs)
+
+    if poll := message.poll:
+        return await bot.send_poll(
+            chat_id=target_chat_id,
+            question=poll.question,
+            options=[option.text for option in poll.options],
+            type="quiz" if poll.type == "quiz" else "regular",
+            correct_option_id=poll.correct_option_id if poll.type == "quiz" else None,
+            explanation=poll.explanation,
+            is_anonymous=poll.is_anonymous,
+            allows_multiple_answers=poll.allows_multiple_answers,
+            **kwargs,
+        )
+    return None
+
+
+async def process_sms_reply(message: types.Message, route: SmsRoute, chat_list: list, bot: Bot):
+    media = has_sms_media(message)
+    body = message.caption or message.text or ""
+    formatted = _format_delivery(message, _get_numbered_chats(chat_list), body, media=media)
+    options = {
+        "reply_parameters": types.ReplyParameters(
+            message_id=route.message_id, allow_sending_without_reply=True,
+        ),
+        "message_thread_id": route.thread_id,
+    }
+    try:
+        if media:
+            delivered = await _send_media(bot, route.chat_id, message, formatted, **options)
+        else:
+            delivered = await bot.send_message(route.chat_id, formatted, **options)
+        await _remember_delivery(delivered, message)
+    except Exception:
+        logging.exception("Ошибка отправки ответа на СМС/ММС в чат %s", route.chat_id)
+        await message.reply("Не удалось отправить ответ в чат отправителя.")
+        return
+
+    await message.reply("Ответ отправлен в чат отправителя.")
