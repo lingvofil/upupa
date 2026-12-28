@@ -166,7 +166,7 @@ def test_dispatcher_keeps_dnd_before_main_router(monkeypatch):
         "IncomingMessageLogMiddleware",
         "CrocodileChatRelayMiddleware",
         "DialogueVideoHistoryMiddleware",
-        "BotAppealMiddleware",
+        "BotCommandTextMiddleware",
     ]
 
 

@@ -10,6 +10,7 @@ from aiogram import F, Router, types
 from aiogram.filters import Command, or_f
 
 import features.statistics as bot_statistics
+from core.bot_appeal import bot_addresses_us
 from features.crocodile_scoring import check_regular_answer
 from features.dialog_pipeline import process_dialog_pipeline
 from features.dialogue_video import TEXT_COMMAND, send_dialogue_video
@@ -27,6 +28,13 @@ async def dialogue_video_command(message: types.Message):
 
 @router.message()
 async def process_message(message: types.Message):
+    # All explicit commands have already had a chance to match.
+    if message.from_user and message.from_user.is_bot and not message.sender_chat:
+        if not bot_addresses_us(message, message.bot.id):
+            logging.info("Skipped unaddressed bot message: chat=%s message_id=%s",
+                         message.chat.id, message.message_id)
+            return
+
     # 1) Крокодил: обычный, дуэль и обратные режимы.
     if await check_regular_answer(message):
         return

@@ -176,7 +176,6 @@ from features.model3d import model_prompt, send_model
 
 
 @router.message(lambda message: message.from_user is not None
-                and not message.from_user.is_bot
                 and not getattr(message, "sender_chat", None)
                 and message.from_user.id not in BLOCKED_USERS
                 and model_prompt(message.text) is not None)
