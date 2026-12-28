@@ -96,6 +96,11 @@ def replay(level, difficulty, seed, trace):
         return None
 
     root_x, root_y, strength, wind, wind_offset, gates, target = _course(level, difficulty, seed)
+    # Winter.prepare puts frost at the second gate from the top. _course builds bottom-up.
+    if gates:
+        left, right, frost_y = gates[-2]
+        frost_x = (left + right) / 2
+    frozen_until = 0
     x, y, length, cracks, elapsed = root_x, root_y + 14, 14, 0, 0
     speed = SPEEDS[level] * STEP
     remaining = ticks
@@ -113,8 +118,14 @@ def replay(level, difficulty, seed, trace):
 
             load = (length * (.132 + force * .225) + abs(x - root_x) * .08) / strength
             cracks = max(0, cracks + STEP * ((load - 79) * .32 if load >= 79 else -.17))
+            if elapsed < frozen_until:
+                cracks = 0
             if load >= 113 or cracks >= 16:
                 return None
+            # Winter.interact runs after the break check. The cloud is single-use.
+            if gates and not frozen_until and hypot(x - frost_x, y - frost_y) <= 13:
+                frozen_until = elapsed + 3
+                cracks = 0
             if any(hypot(max(0, x - left), y - height) <= 9 or
                    hypot(max(0, right - x), y - height) <= 9
                    for left, right, height in gates):

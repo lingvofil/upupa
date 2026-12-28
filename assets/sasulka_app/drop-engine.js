@@ -5,8 +5,8 @@ const IceDrop = (() => {
   const levels = [
     {
       id: 'record', name: 'Корниз', title: 'Ещё каплю?',
-      instruction: 'Вырасти длинную сасульку и сними её, пока крепление держит.',
-      target: 'Сними до обрыва', anchor: [200, 82], speed: 21, strength: 1, color: 'blue',
+      instruction: 'Удерживай, чтобы растить лёд. Отпусти и нажми «Снять сасульку», пока крепление держит.',
+      anchor: [200, 82], speed: 21, strength: 1, color: 'blue',
     },
     {
       id: 'bell', name: 'Званок', title: 'Дёрни званок',
@@ -47,6 +47,8 @@ const IceDrop = (() => {
     { ...levels[2], id: 'arch', name: 'Арко', title: 'Под ледяной аркой', target: 'Достигни ленты', instruction: 'Проведи лёд змейкой до синей ленты.' },
     { ...levels[3], id: 'alley', name: 'Пириулок', title: 'Узкий переулок', target: 'Дотянись до кольца', instruction: 'Обогни ветки в переулке и дотянись до соседнего дома.' },
     { id: 'mouth', name: 'Род', title: 'Пасасеш, ок?', target: 'Дотянись до рта', speed: 35, color: 'amber' },
+    { id: 'ravine', name: 'Ущелье', title: 'Ледяное ущелье', endless: true, anchor: [200, 80], speed: 48, color: 'blue',
+      instruction: 'Лёд раскачивается даже на паузе. Чем он длиннее, тем выше нагрузка. Веди его через просветы, а при трещинах отпусти управление.' },
   );
   const difficulties = {
     easy: { gates: 2, gap: 82, offset: 69, radius: 16, wind: .84, hold: 2.16, points: 30 },
@@ -56,7 +58,15 @@ const IceDrop = (() => {
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const cm = length => Math.round(length * .6);
   const step = 1 / 60;
+  const elapsedMs = state => Math.round(Math.round(state.time / step) * step * 1000);
   const maxTicks = 4500;
+  const endlessReplayTicks = 216000;
+  const endlessReplayCommands = 16000;
+  const ravineRules = '3';
+  const ravineStart = 198;
+  const ravineSpacing = 168;
+  const ravineObjects = ['stone', 'pine', 'beam', 'pipe', 'iron'];
+  const ranksByLength = level => level.id === 'record' || Boolean(level.endless);
   const themes = {
     bell: { objects: ['beam', 'iron'], route: 'Обойди деревянные балки и кованые карнизы.' },
     branches: { objects: ['birch', 'pine'], route: 'Обойди заснеженные ветки берёзы и ели.' },
@@ -71,7 +81,7 @@ const IceDrop = (() => {
   function course(id, difficulty = 'normal', seed = 0) {
     const base = levels.find(item => item.id === id);
     if (!base || !Object.hasOwn(difficulties, difficulty) || !Number.isInteger(seed) || seed < 0 || seed > 999999999) return null;
-    if (id === 'record') return { ...base, difficulty: 'normal', seed: 0 };
+    if (ranksByLength(base)) return { ...base, difficulty: 'normal', seed: 0 };
     const rule = difficulties[difficulty];
     const { objects, route } = themes[id];
     const kind = { lantern: 'bell', arch: 'branches', alley: 'bridge' }[id] || id;
@@ -128,7 +138,8 @@ const IceDrop = (() => {
     const initial = 14;
     return {
       time: 0, x, y: rootY + initial, length: initial, points: [level.anchor],
-      load: 0, cracks: 0, wind: windAt(0), walkerOffset, status: 'ready', reason: null,
+      load: 0, cracks: 0, sway: 0, swaySpeed: 0, wind: level.endless ? ravineWindAt(0, rootY + initial) : windAt(0),
+      walkerOffset, status: 'ready', reason: null,
     };
   }
 
@@ -139,22 +150,112 @@ const IceDrop = (() => {
     return Math.hypot(x - ax - t * dx, y - ay - t * dy);
   }
 
+  function ravineObstacles(top, bottom) {
+    const obstacles = [];
+    const first = Math.max(0, Math.ceil((top - 35 - ravineStart) / ravineSpacing));
+    const last = Math.floor((bottom + 35 - ravineStart) / ravineSpacing);
+    for (let index = first; index <= last; index++) {
+      const variation = Math.imul(index + 1, 0x9e3779b1) >>> 24;
+      const center = 200 + (index % 2 ? 44 : -44) + variation % 29 - 14 + (index === 0 ? 18 : 0);
+      const halfGap = Math.max(28, 60 - index * 2.4);
+      const y = ravineStart + index * ravineSpacing;
+      const object = ravineObjects[index % ravineObjects.length];
+      const pattern = index < 5 ? index : variation % 5;
+      const left = center - halfGap;
+      const right = center + halfGap;
+      const side = index % 2 ? -1 : 1;
+      const add = (a, b, material = object, r = 5) => {
+        if (Math.max(a[1], b[1]) >= top && Math.min(a[1], b[1]) <= bottom) obstacles.push({ a, b, r, object: material });
+      };
+      if (pattern === 2) {
+        const middle = 200 + variation % 39 - 19;
+        add([middle - 48, y - 18 * side], [middle + 48, y + 18 * side], 'stone', 9);
+      } else if (pattern === 3) {
+        const from = side > 0 ? 0 : width;
+        const tip = side > 0 ? left + 22 : right - 22;
+        add([from, y - 25], [tip, y - 9], 'stone', 8);
+        add([from, y + 20], [tip - side * 32, y + 28], 'pipe');
+      } else {
+        const offset = pattern === 1 ? 25 * side : 0;
+        const slant = pattern === 4 ? 29 * side : 0;
+        add([0, y - offset - slant], [left, y - offset + slant]);
+        add([width, y + offset + slant], [right, y + offset - slant], pattern === 4 ? 'beam' : object);
+      }
+    }
+    return obstacles;
+  }
+
+  function ravineWallAt(y, right) {
+    const row = Math.floor(y / 56);
+    const fraction = (y - row * 56) / 56;
+    const edge = index => 21 + (Math.imul(index + (right ? 776 : 312), 0x9e3779b1) >>> 24) / 255 * 27;
+    const left = edge(row);
+    const distance = left + (edge(row + 1) - left) * fraction;
+    return right ? width - distance : distance;
+  }
+
+  function ravineWindAt(time, y) {
+    const cycle = Math.floor(time / 8.6);
+    const phase = time % 8.6;
+    const distance = Math.abs(phase - 4.5);
+    const gust = distance < 2.45 ? .5 + .5 * Math.cos(distance * Math.PI / 2.45) : 0;
+    const force = .09 + gust * (.68 + Math.min(.74, (y - 94) / 2300));
+    return { force, direction: cycle % 2 ? -1 : 1, warning: phase >= 1.2 && phase < 4.5 };
+  }
+
+  function updateRavine(state, pour, steering, seconds) {
+    while (state.points.length > 1 && state.points[1][1] < state.y - height) state.points.shift();
+    const force = state.wind.force;
+    const mass = 1 - Math.exp(-cm(state.length) / 340);
+    const gustPull = state.wind.direction * force * (8 + 30 * mass);
+    const flutter = Math.sin(state.time * 5.4) * force * (5 + 13 * mass);
+    const steerPull = pour ? steering * (4 + 16 * mass) : 0;
+    const pull = gustPull + flutter + steerPull;
+    state.swaySpeed += ((pull - state.sway) * 29 - state.swaySpeed * 4.7) * seconds;
+    state.sway += state.swaySpeed * seconds;
+
+    const weight = 24 + 70 * mass;
+    const steeringLoad = Math.abs(steering) * (4 + 18 * mass);
+    const bendingLoad = Math.min(20, Math.abs(state.sway) * .28 + Math.abs(state.swaySpeed) * .07);
+    const tension = pour ? weight + force * (26 + 31 * mass) + steeringLoad + bendingLoad :
+      weight * .65 + force * (7 + 7 * mass) + bendingLoad * .25;
+    state.load += (tension - state.load) * Math.min(1, seconds * (pour ? 5.6 : 8));
+    state.cracks = Math.max(0, state.cracks + (state.load > 78 ? (state.load - 78) * .36 : -4.8) * seconds);
+
+    const tip = state.x + state.sway;
+    const hit = ravineObstacles(state.y - 13, state.y + 13)
+      .find(branch => distanceFromBranch(tip, state.y, branch) <= branch.r + 4);
+    if (hit) {
+      state.status = 'missed';
+      state.reason = 'obstacle';
+      state.obstacle = hit.object;
+    } else if (tip <= ravineWallAt(state.y, false) + 3 || tip >= ravineWallAt(state.y, true) - 3) {
+      state.status = 'missed';
+      state.reason = 'wall';
+    } else if (state.load >= 118 || state.cracks >= 16) {
+      state.status = 'broken';
+      state.reason = 'load';
+    }
+  }
+
   function update(state, level, { pour, steer }, seconds) {
     if (state.status === 'ready' && !pour) return;
     if (state.status !== 'ready' && state.status !== 'playing') return;
     state.status = 'playing';
     state.time += seconds;
-    state.wind = windAt(state.time);
+    state.wind = level.endless ? ravineWindAt(state.time, state.y) : windAt(state.time);
     if (level.windScale) {
       state.wind = windAt(state.time + level.windOffset);
       state.wind.force *= level.windScale;
     }
 
-    if (pour && state.y < road) {
-      const direction = level.id === 'record' ? 0 : clamp(steer, -1, 1);
+    const direction = level.id === 'record' ? 0 : clamp(steer, -1, 1);
+    if (pour && (level.endless || state.y < road)) {
       const speed = level.speed * seconds;
-      const x = clamp(state.x + speed * direction * 1.18, 14, width - 14);
-      const y = Math.min(road, state.y + speed * (1 - .31 * Math.abs(direction)));
+      const drift = level.endless ? .72 * state.wind.force * state.wind.direction : 0;
+      const x = clamp(state.x + speed * direction * 1.18 + speed * drift, 14, width - 14);
+      const nextY = state.y + speed * (1 - .31 * Math.abs(direction));
+      const y = level.endless ? nextY : Math.min(road, nextY);
       state.length += Math.hypot(x - state.x, y - state.y);
       state.x = x;
       state.y = y;
@@ -162,9 +263,15 @@ const IceDrop = (() => {
       if (Math.hypot(x - last[0], y - last[1]) >= 4) state.points.push([x, y]);
     }
 
+    if (level.endless) {
+      updateRavine(state, pour, direction, seconds);
+      return;
+    }
+
     const lean = Math.abs(state.x - level.anchor[0]);
     state.load = (state.length * (.132 + state.wind.force * .225) + lean * .08) / level.strength;
     state.cracks = Math.max(0, state.cracks + seconds * (state.load >= 79 ? (state.load - 79) * .32 : -.17));
+    if(state.time < state.frozenUntil) state.cracks=0;
     const obstacle = level.branches?.find(branch => distanceFromBranch(state.x, state.y, branch) <= branch.r + 4);
     if (state.load >= 113 || state.cracks >= 16) {
       state.status = 'broken';
@@ -187,8 +294,10 @@ const IceDrop = (() => {
     }
   }
 
+  const minHarvestLength = 30;
+
   function canHarvest(state, level) {
-    return level.id === 'record' && state.status === 'playing' && state.length >= 30;
+    return ranksByLength(level) && state.status === 'playing' && state.length >= minHarvestLength;
   }
 
   function harvest(state, level) {
@@ -218,24 +327,28 @@ const IceDrop = (() => {
 
   function replay(level, commands) {
     const state = start(level);
+    const tickLimit = level.endless ? endlessReplayTicks : maxTicks;
+    const commandLimit = level.endless ? endlessReplayCommands : maxTicks;
     let ticks = 0;
-    if (!Array.isArray(commands) || !commands.length || commands.length > maxTicks) return null;
+    if (!Array.isArray(commands) || !commands.length || commands.length > commandLimit) return null;
     for (let i = 0; i < commands.length; i++) {
       const command = commands[i];
       if (!Array.isArray(command) || command.length !== 3) return null;
       const [pour, direction, count] = command;
       if ((pour !== 0 && pour !== 1) || (!i && pour !== 1) || !Number.isInteger(direction) || Math.abs(direction) > 100 ||
-          !Number.isInteger(count) || count < 1 || (ticks += count) > maxTicks) return null;
+          !Number.isInteger(count) || count < 1 || (ticks += count) > tickLimit) return null;
       for (let j = 0; j < count; j++) {
         if (state.status !== 'ready' && state.status !== 'playing') return null;
         update(state, level, { pour: Boolean(pour), steer: direction / 100 }, step);
       }
     }
-    if (level.id === 'record') harvest(state, level);
-    return state.status === 'won' || state.status === 'harvested' ? state : null;
+    if (ranksByLength(level)) harvest(state, level);
+    const endlessFinish = level.endless && (state.status === 'missed' || state.status === 'broken');
+    return state.status === 'won' || state.status === 'harvested' || endlessFinish ? state : null;
   }
 
-  return { width, height, road, levels, difficulties, course, step, maxTicks, replay, cm, start, update, canHarvest, harvest, walkerAt, fallOutcome };
+  return { width, height, road, levels, difficulties, course, step, maxTicks, endlessReplayTicks, endlessReplayCommands, ravineRules,
+    ravineObstacles, ravineWallAt, ranksByLength, replay, cm, elapsedMs, start, update, minHarvestLength, canHarvest, harvest, walkerAt, fallOutcome };
 })();
 
 if (typeof module !== 'undefined') module.exports = IceDrop;

@@ -65,6 +65,9 @@ def test_sasulka_launch_and_authenticated_ranking(tmp_path, monkeypatch):
             async with client.get(game_url + "&asset=drop-engine.js") as response:
                 assert response.status == 200
                 assert "name: 'Род'" in await response.text()
+            async with client.get(game_url + "&asset=winter.js") as response:
+                assert response.status == 200
+                assert "const Winter" in await response.text()
             async with client.get("/game?view=guru") as response:
                 assert response.status == 200
 

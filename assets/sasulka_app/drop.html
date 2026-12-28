@@ -13,28 +13,48 @@
   <script src="?view=sasulka&amp;asset=drop-engine.js" defer></script>
   <script src="?view=sasulka&amp;asset=drop-scene.js" defer></script>
   <script src="?view=sasulka&amp;asset=drop-ranking.js" defer></script>
+  <script src="?view=sasulka&amp;asset=winter.js" defer></script>
   <script src="?view=sasulka&amp;asset=drop.js" defer></script>
 </head>
 <body>
   <main class="shell">
     <header class="top">
       <h1><span aria-hidden="true"></span>Сасулька</h1>
-      <p>пасасеш, ок?</p>
+      <div class="top-tools"><button id="home" hidden>‹ Карта</button><button id="collection">Коллекция</button><button id="sound" type="button" aria-pressed="true" aria-label="Звук"></button></div>
     </header>
-    <nav class="roofs" id="roofs" aria-label="Испытания"></nav>
+    <section id="world" hidden aria-label="Зимнее приключение">
+      <div class="tagline">пасасеш, ок?</div>
+      <div class="journey"><span id="rank"></span><strong id="flakes"></strong><span id="drops"></span></div>
+      <nav class="roofs" id="roofs" aria-label="Карта деревни">
+        <svg viewBox="0 0 360 460" preserveAspectRatio="none" aria-hidden="true"><path d="M56 389 Q96 338 180 373 T304 374 Q344 298 252 265 T98 286 Q-3 241 56 176 Q94 135 180 174 T304 166 Q338 75 250 53 T102 65"/></svg>
+      </nav>
+      <div id="map-tip" role="status"></div>
+      <button class="primary" id="continue"></button>
+      <div class="extras"><button id="daily">Испытание дня</button><button id="random">Случайная трасса</button></div>
+    </section>
+    <dialog id="wardrobe">
+      <h2>Коллекция льда</h2><p>Цвет не влияет на прочность. Выбери лёд для игры.</p>
+      <div id="skins"></div><p id="achievements"></p><h3>Достижения</h3><ul id="badges"></ul>
+      <form method="dialog"><button class="primary">Готово</button></form>
+    </dialog>
+    <div id="play">
     <div class="game-tools">
-      <label>Сложность <select id="difficulty"><option value="easy">Легко</option><option value="normal" selected>Сложно</option><option value="hard">Эксперт</option></select></label>
-      <button id="random" type="button">Случайная трасса</button>
-      <button id="ranking" type="button">Рейтинг сасунов</button>
+      <strong id="location"></strong>
+      <label>Сложность <select id="difficulty"><option value="easy">Легко</option><option value="normal">Сложно</option><option value="hard">Эксперт</option></select></label>
+
+
+
     </div>
     <div class="layout">
       <div class="stage">
         <canvas id="ice-view" aria-label="Игровое поле. Удерживай палец на поле и веди в сторону." tabindex="0"></canvas>
-        <div class="stage-hud">
+        <p id="game-status" role="status">Загружаем игру…</p>
+        <div id="pickup" hidden></div><div class="stage-hud">
           <div class="reading"><span>Длина</span><strong id="length">8 см</strong></div>
           <div class="reading wind"><span>Ветер</span><strong id="wind">Тихо</strong></div>
         </div>
         <div class="stage-goal"><span id="goal"></span></div>
+        <button class="secondary" id="harvest" type="button" disabled hidden>Снять сасульку</button>
       </div>
       <section class="console" aria-labelledby="challenge-title">
         <header>
@@ -45,12 +65,11 @@
         </header>
         <div id="active">
           <div class="strain" id="strain">
-            <div><span>Крепление</span><strong id="strain-label">Держится</strong></div>
+            <div><span id="strain-caption">Крепление</span><strong id="strain-label">Держится</strong></div>
             <div class="track" aria-hidden="true"><span id="strain-bar"></span></div>
           </div>
           <div class="actions" id="actions">
             <button class="primary" id="pour" type="button">Удерживай, чтобы растить</button>
-            <button class="secondary" id="harvest" type="button" disabled>Снять</button>
           </div>
           <div class="shortcuts">
             <span id="control-hint">Можно удерживать прямо на льду.</span>
@@ -62,21 +81,39 @@
             <h3 id="result-title" tabindex="-1"></h3>
             <p id="result-detail"></p>
             <p id="cameo" hidden>Тук! Сасулька ёбнула по зонту. Прохожий отряхнулся и пошёл дальше.</p>
-            <p id="quip"></p>
+            <p id="prize"></p><p id="quip"></p>
           </div>
           <div class="actions" id="finish-actions">
             <button class="primary" id="retry" type="button">Ещё раз</button>
             <button class="secondary" id="next" type="button" hidden>Дальше</button>
           </div>
+          <p id="score-status" role="status" hidden></p>
           <button class="quiet" id="share" type="button" hidden>Бросить вызов другу</button>
           <p id="share-note" class="share-note" role="status"></p>
           <textarea id="share-text" aria-label="Текст вызова" readonly hidden></textarea>
         </div>
         <p class="keyboard">Пробел — растить · <span id="keyboard-extra">Enter — снять</span></p>
-        <p id="score-status" role="status" hidden></p>
       </section>
     </div>
-  </main>
+    </div><footer class="game-footer"><button class="quiet" id="help" type="button">Как играть</button>
+      <button class="quiet" id="ranking" type="button">Рейтинг сасунов</button>
+    </footer>
+    <dialog id="help-dialog" aria-labelledby="help-title">
+      <h2 id="help-title">Как играть</h2>
+      <ol class="help-steps">
+        <li>На «Корнизе» удерживай палец или кнопку мыши на поле. На клавиатуре удерживай пробел.</li>
+        <li>Когда лёд подрастёт, отпусти управление и нажми «Снять сасульку» или Enter. Следи за ветром и нагрузкой.</li>
+        <li>На других трассах веди палец вбок или используй стрелки. Обходи препятствия и веди кончик льда к цели.</li>
+        <li>Сними первую сасульку, чтобы открыть «Званок». За каждую новую сложность на обычной трассе получишь снежинку. Они открывают места на карте.</li>
+        <li>Собирай голубые капли для коллекции. Морозное облако залечивает трещины на 3 секунды. Перегрузка всё равно опасна.</li>
+        <li>Испытание дня обновляется в полночь по местному времени. Случайные трассы и испытания дня не дают снежинок.</li>
+        <li>После 8 снежинок откроется ущелье. Рекорд спуска хранится на этом устройстве.</li>
+      </ol>
+      <form class="actions" method="dialog">
+        <button type="submit" autofocus>Закрыть</button>
+        <button id="practice" type="submit">Попробовать на корнизе</button>
+      </form>
+    </dialog>
   <dialog id="leaderboard">
     <h2>Рейтинг сасунов</h2>
     <p id="rank-status" role="status"></p>
@@ -85,5 +122,16 @@
     <p>2 очка за каждый сантиметр личного рекорда. За уникальную трассу — 30 / 70 / 120 очков по сложности. При улучшении засчитывается разница.</p>
     <form method="dialog"><button>Закрыть</button></form>
   </dialog>
+  </main>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const status = document.getElementById('game-status');
+      if (!status.hidden) {
+        status.dataset.error = 'true';
+        status.textContent = 'Игра не загрузилась. Закрой её и открой снова.';
+      }
+    }, { once: true });
+  </script>
+  <noscript><p>Для запуска игры включи JavaScript и открой игру снова.</p></noscript>
 </body>
 </html>
