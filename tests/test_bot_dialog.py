@@ -604,7 +604,7 @@ def test_serious_mode_reply_keeps_pleading_queue(monkeypatch):
     }
 
 
-def test_dispatcher_only_answers_bots_addressing_us(monkeypatch, tmp_path):
+def test_dispatcher_handles_bot_commands_and_only_directed_dialog(monkeypatch, tmp_path):
     import time
     from unittest.mock import AsyncMock
 
@@ -631,6 +631,10 @@ def test_dispatcher_only_answers_bots_addressing_us(monkeypatch, tmp_path):
     monkeypatch.setattr("features.statistics.log_message", AsyncMock())
     video = AsyncMock()
     monkeypatch.setattr("handlers.dialog.send_dialogue_video", video)
+    draw = AsyncMock()
+    monkeypatch.setattr("AI.picgeneration.robust_image_generation", draw)
+    model = AsyncMock()
+    monkeypatch.setattr("handlers.ai_generation.send_model", model)
 
     chat_id = -1001234567890
     monkeypatch.setitem(generation.chat_settings, str(chat_id), {
@@ -662,16 +666,29 @@ def test_dispatcher_only_answers_bots_addressing_us(monkeypatch, tmp_path):
             (48, {"caption": "Упупа, а завтра?", "photo": [
                 {"file_id": "f", "file_unique_id": "u", "width": 10, "height": 10},
             ]}),
+            (49, {"text": "Нарисуй кота"}),
+            (50, {"rich_message": {"blocks": [{"type": "paragraph", "text": "нарисуй лес"}]}}),
+            (51, {"text": "нарисуй себя"}),
+            (52, {"caption": "нарисуй снег", "photo": [
+                {"file_id": "p", "file_unique_id": "q", "width": 10, "height": 10},
+            ]}),
+            (53, {"text": "модель маяка"}),
         ]:
             await dispatcher.feed_update(bot, Update.model_validate({"update_id": mid, "message": {
                 **common, "message_id": mid, **content,
-                "from": {"id": 111, "is_bot": True, "first_name": "Bot"},
+                "from": {"id": bot.id if mid == 51 else 111, "is_bot": True, "first_name": "Bot"},
             }}))
 
     asyncio.run(run())
-    video.assert_not_awaited()
+    video.assert_awaited_once()
+    assert video.await_args.args[0].message_id == 46
+    model.assert_awaited_once()
+    assert model.await_args.args[1] == "маяка"
+    assert [(call.args[0].message_id, call.args[1]) for call in draw.await_args_list] == [
+        (49, "кота"), (50, "лес"), (52, "снег"),
+    ]
     assert generate.await_count == 2
     assert generate.await_args_list[0].kwargs["user_input"] == "Возможен снег"
     sent = [call.args[1] for call in request.await_args_list if isinstance(call.args[1], SendMessage)]
-    assert [item.reply_parameters.message_id for item in sent] == [42, 48]
-    assert all(item.chat_id == chat_id and item.text == "Ответ Упупы" for item in sent)
+    assert [item.reply_parameters.message_id for item in sent] == [42, 48, 49, 50, 52]
+    assert all(item.chat_id == chat_id and item.text == "Ответ Упупы" for item in sent[:2])
