@@ -83,8 +83,8 @@ class DialogueVideoHistoryMiddleware(BaseMiddleware):
             if not event.has_protected_content and not event.chat.has_protected_content:
                 _record(reply)
         _record(event)
-        if event.chat.type in _GROUPS and event.from_user and event.from_user.is_bot:
-            # Bot messages contribute to history, but cannot set off bot-to-bot responses.
+        if event.from_user and event.from_user.id == data["bot"].id:
+            # Keep our own lines in history without triggering another reply.
             return None
         return await handler(event, data)
 
