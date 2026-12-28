@@ -454,6 +454,7 @@ async def handle_settings_callback(query: types.CallbackQuery):
 GAME_HELP_PAGES = {
     "crocodile": "🦎 Кракадил",
     "guru": "🔮 Гуру",
+    "gavno": "💩 гавно",
     "sasulka": "🧊 Сасулька",
     "dnd": "🧙‍♂️ ДНД",
     "quiz": "🎓 Векторины",
@@ -467,7 +468,7 @@ def get_help_keyboard(current_section="main"):
     if current_section == "creative":
         for section, label in GAME_HELP_PAGES.items():
             builder.button(text=label, callback_data=f"help:{section}")
-        builder.adjust(1, 2, 2)
+        builder.adjust(1, 2, 1, 2)
         builder.row(types.InlineKeyboardButton(text="🔙 В ночало", callback_data="help:main"))
         return builder.as_markup()
 

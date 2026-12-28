@@ -26,6 +26,14 @@
         target.searchParams.set("view", "tokens");
         window.location.replace(target.pathname + target.search + target.hash);
       }
+      if (startParam === "gavno" || startParam.startsWith("gavno_")) {
+        const target = new URL(window.location.href);
+        target.pathname = "/game";
+        target.searchParams.set("view", "gavno");
+        target.searchParams.set("tgWebAppStartParam", startParam);
+        window.location.replace(target.pathname + target.search + target.hash);
+        return;
+      }
       if (startParam.startsWith("model3d_")) {
         const target = new URL(window.location.href);
         target.pathname = "/game";

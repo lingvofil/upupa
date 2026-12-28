@@ -163,9 +163,9 @@ def test_help_navigates_from_main_through_each_game_and_back():
     asyncio.run(handle_help_callback(query))
     games_page = message.edit_text.call_args
     assert games_page.kwargs["text"] == HELP_DICT["creative"]
-    assert games_page.kwargs["text"].count("<code>") == 6
+    assert games_page.kwargs["text"].count("<code>") == 7
     assert buttons(games_page) == [
-        "help:crocodile", "help:guru", "help:sasulka", "help:dnd", "help:quiz", "help:main"
+        "help:crocodile", "help:guru", "help:gavno", "help:sasulka", "help:dnd", "help:quiz", "help:main"
     ]
 
     for path in buttons(games_page)[:-1]:

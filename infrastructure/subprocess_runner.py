@@ -202,3 +202,43 @@ def find_venv_executable(name: str) -> str | None:
         if os.path.isfile(candidate):
             return candidate
     return shutil.which(name)
+
+
+class LineWorker:
+    """One child for repeated line-oriented requests. Never reuse a desynced pipe."""
+
+    def __init__(self, *, timeout: float, limit: int = DEFAULT_MAX_OUTPUT_BYTES):
+        self.timeout = timeout
+        self.limit = limit
+        self._lock = asyncio.Lock()
+        self._process = None
+
+    async def close(self):
+        proc, self._process = self._process, None
+        if proc and proc.returncode is None:
+            await _reap(proc, {asyncio.create_task(proc.wait())})
+
+    async def _exchange(self, command, payload):
+        if self._process is None or self._process.returncode is not None:
+            self._process = await asyncio.create_subprocess_exec(
+                *command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                limit=self.limit, start_new_session=os.name == "posix",
+                env={k: os.environ[k] for k in ("PATH", "SystemRoot") if k in os.environ},
+            )
+        proc = self._process
+        proc.stdin.write(payload + b"\n")
+        await proc.stdin.drain()
+        line = await proc.stdout.readline()
+        if not line.endswith(b"\n"):
+            raise BrokenPipeError("worker closed stdout")
+        return line
+
+    async def request(self, command: Sequence[str], payload: bytes) -> bytes:
+        if b"\n" in payload:
+            raise ValueError("expected one line")
+        async with self._lock:
+            try:
+                return await asyncio.wait_for(self._exchange(command, payload), self.timeout)
+            except (Exception, asyncio.CancelledError):
+                await asyncio.shield(self.close())
+                raise
