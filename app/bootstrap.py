@@ -278,6 +278,7 @@ class UpupaApplication:
         from core.middlewares import (
             AIUsageContextMiddleware,
             BlockedUserMiddleware,
+            BotAppealMiddleware,
             IncomingMessageLogMiddleware,
             StaleUpdateMiddleware,
         )
@@ -304,6 +305,7 @@ class UpupaApplication:
         from features.dialogue_video import DialogueVideoHistoryMiddleware
 
         self.dispatcher.message.outer_middleware(DialogueVideoHistoryMiddleware())
+        self.dispatcher.message.outer_middleware(BotAppealMiddleware())
 
         # dnd_router исторически подключён отдельно и раньше общего main router,
         # поэтому на него не распространяются middleware main router.

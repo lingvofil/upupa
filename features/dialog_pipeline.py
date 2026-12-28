@@ -12,6 +12,7 @@ import logging
 
 from aiogram.types import Message
 
+from core.bot_appeal import bot_addresses_us
 from core.telegram_markup import send_markdown_or_plain
 
 import AI.dream_book as dream_book
@@ -204,7 +205,9 @@ async def process_general_dialog_message(message: Message) -> None:
     is_reply_to_bot = replied_user is not None and replied_user.id == bot.id
 
     appeal_text = getattr(message, "text", None) or getattr(message, "caption", None) or ""
-    if appeal_text:
+    if is_bot_message:
+        is_direct_appeal = bot_addresses_us(message, bot.id)
+    elif appeal_text:
         if appeal_text.lower().startswith("упупа"):
             text_lower = normalize_upupa_command(appeal_text)
         else:
@@ -231,7 +234,7 @@ async def process_general_dialog_message(message: Message) -> None:
                     is_direct_appeal = True
                     break
 
-    should_reply = is_private_chat or is_reply_to_bot or is_direct_appeal or is_bot_message
+    should_reply = is_direct_appeal or is_reply_to_bot or (is_private_chat and not is_bot_message)
     if should_reply and current_settings.get("dialog_enabled", True):
         if sender.is_bot and (sender.id == bot.id or not telegram_message_text(message)):
             return
