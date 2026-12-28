@@ -31,6 +31,7 @@ from core.settings import API_TOKEN
 from games.token_dashboard import serve_token_dashboard, token_dashboard_api
 from games.social_webapp import serve_social_app, social_api
 from games.guru_webapp import guru_api, serve_guru
+from games.gavno_webapp import gavno_api, serve_gavno, stop_gavno
 from games.sasulka_webapp import sasulka_api, serve_sasulka
 from games.model3d_webapp import model3d_api, serve_model3d, cleanup_context as model3d_cleanup
 from games.webapp_auth import (
@@ -771,6 +772,8 @@ async def final_frame(sid, data):
 async def serve_index(request: web.Request):
     view = str(request.query.get("view", "")).strip().lower()
     start = request.query.get("tgWebAppStartParam", "")
+    if view == "gavno" or start == "gavno" or start.startswith("gavno_"):
+        return await serve_gavno(request)
     if view == "model3d" or start.startswith("model3d_"):
         return await serve_model3d(request)
     if view == "sasulka" or start == "drop" or start.startswith("drop_"):
@@ -790,6 +793,8 @@ async def serve_index(request: web.Request):
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
+app.on_cleanup.append(stop_gavno)
+app.router.add_get("/game/gavno/{asset:.+}", serve_gavno)
 app.router.add_get("/game", serve_index)
 app.router.add_get("/game/", serve_index)
 
@@ -800,6 +805,8 @@ async def serve_game_action(request: web.Request):
         return await model3d_api(request, bot)
     if view == "guru":
         return await guru_api(request, bot)
+    if view == "gavno":
+        return await gavno_api(request)
     if view == "sasulka":
         return await sasulka_api(request)
     raise web.HTTPNotFound()

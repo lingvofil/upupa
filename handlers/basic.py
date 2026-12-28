@@ -11,7 +11,7 @@ from time import monotonic
 from aiogram import F, types
 from aiogram.filters import CommandStart
 from core.loader import bot
-from core.settings import ADMIN_ID, BLOCKED_USERS, SASULKA_APP_LINK
+from core.settings import ADMIN_ID, BLOCKED_USERS, GURU_APP_LINK, SASULKA_APP_LINK
 from core.state import chat_settings, conversation_history
 from core.upupa_utils import normalize_upupa_command
 from features.common_settings import process_leave_chat, process_leave_empty_chats
@@ -133,6 +133,16 @@ async def open_sasulka(message: types.Message):
         types.InlineKeyboardButton(text="🧊 Сасулька", url=f"{SASULKA_APP_LINK}?startapp=drop")
     ]])
     await message.reply("сасулька - пасасеш, ок?", reply_markup=keyboard)
+
+
+@router.message(F.text.func(lambda text: bool(text) and text.strip().casefold() == "гавно"))
+async def open_gavno(message: types.Message):
+    if message.from_user is None or message.from_user.id in BLOCKED_USERS:
+        return
+    keyboard = types.InlineKeyboardMarkup(inline_keyboard=[[
+        types.InlineKeyboardButton(text="💩 гавно", url=f"{GURU_APP_LINK}?startapp=gavno")
+    ]])
+    await message.reply("кто насрал в чяте? о, да вы тут целую цывилизацыю вырастили", reply_markup=keyboard)
 
 
 @router.callback_query(F.data.startswith("help:"))
