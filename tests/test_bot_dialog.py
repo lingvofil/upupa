@@ -614,17 +614,19 @@ def test_dispatcher_replies_to_rich_bot_message_once(monkeypatch, tmp_path):
 
     from AI.dialog import generation
     from AI.dnd import dnd_router
-    from app.bootstrap import UpupaApplication, get_main_router
+    from app import bootstrap
     from core import loader
+    from handlers import ROUTERS
 
     monkeypatch.chdir(tmp_path)
     bot = Bot("123456:dialogue-test")
     monkeypatch.setattr(loader, "_bot", bot)
     dispatcher = Dispatcher()
     # Restore the shared routers after exercising production middleware and filters.
-    for router in (dnd_router, get_main_router()):
+    monkeypatch.setattr(bootstrap, "_main_router", None)
+    for router in (dnd_router, *ROUTERS):
         monkeypatch.setattr(router, "_parent_router", None)
-    UpupaApplication(bot, dispatcher).configure_dispatcher()
+    bootstrap.UpupaApplication(bot, dispatcher).configure_dispatcher()
     monkeypatch.setattr("features.chronicle.integration.capture_chronicle_message", AsyncMock())
     monkeypatch.setattr("features.statistics.log_message", AsyncMock())
 
