@@ -168,7 +168,7 @@ def test_reaction_stage_is_idempotent_by_message_id(monkeypatch):
     assert calls == ["save", "participant-cache", "stats", "chat"]
 
 
-def test_general_dialog_stage_handles_bot_text_without_mention_or_reply(monkeypatch):
+def test_general_dialog_stage_requires_bot_keyword_or_reply_to_us(monkeypatch):
     from features import dialog_pipeline as pipeline
 
     monkeypatch.setitem(pipeline.chat_settings, "77", {
@@ -209,16 +209,31 @@ def test_general_dialog_stage_handles_bot_text_without_mention_or_reply(monkeypa
         message.rich_message = {"blocks": [{"type": "paragraph", "text": "Ответ другого бота"}]}
         message.reply_to_message = None
         await pipeline.process_general_dialog_message(message)
+        assert replies == []
+        message.rich_message["blocks"][0]["text"] = "Привет, УПУПА!"
+        await pipeline.process_general_dialog_message(message)
         assert replies == ["generated"]
+        message.rich_message["blocks"][0]["text"] = "Ответ другого бота"
 
         plain, _, plain_replies = _message(message_id=105, text="Продолжим разговор", sender_is_bot=True)
         await pipeline.process_general_dialog_message(plain)
+        plain.reply_to_message = SimpleNamespace(from_user=SimpleNamespace(id=222, is_bot=True))
+        await pipeline.process_general_dialog_message(plain)
+        plain.chat.type = "private"
+        plain.text = "упупами писями"
+        await pipeline.process_general_dialog_message(plain)
+        assert plain_replies == []
+        plain.chat.type = "group"
+        plain.text = "Пися, продолжим?"
+        await pipeline.process_general_dialog_message(plain)
         assert plain_replies == ["generated"]
 
+        plain.text = "Продолжим разговор"
         plain.sender_chat = SimpleNamespace(id=-10077)
         await pipeline.process_general_dialog_message(plain)
         plain.sender_chat = None
         plain.from_user.id = 999
+        plain.text = "Упупа, привет"
         await pipeline.process_general_dialog_message(plain)
         assert plain_replies == ["generated"]
 

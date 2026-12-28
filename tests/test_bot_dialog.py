@@ -604,7 +604,7 @@ def test_serious_mode_reply_keeps_pleading_queue(monkeypatch):
     }
 
 
-def test_dispatcher_replies_to_rich_bot_message_once(monkeypatch, tmp_path):
+def test_dispatcher_only_answers_bots_addressing_us(monkeypatch, tmp_path):
     import time
     from unittest.mock import AsyncMock
 
@@ -629,6 +629,8 @@ def test_dispatcher_replies_to_rich_bot_message_once(monkeypatch, tmp_path):
     bootstrap.UpupaApplication(bot, dispatcher).configure_dispatcher()
     monkeypatch.setattr("features.chronicle.integration.capture_chronicle_message", AsyncMock())
     monkeypatch.setattr("features.statistics.log_message", AsyncMock())
+    video = AsyncMock()
+    monkeypatch.setattr("handlers.dialog.send_dialogue_video", video)
 
     chat_id = -1001234567890
     monkeypatch.setitem(generation.chat_settings, str(chat_id), {
@@ -643,22 +645,33 @@ def test_dispatcher_replies_to_rich_bot_message_once(monkeypatch, tmp_path):
 
     async def run():
         common = {"date": int(time.time()), "chat": {"id": chat_id, "type": "supergroup"}}
-        for mid, sender in [(42, 111), (43, bot.id)]:
+        for mid, sender, target in [(42, 111, bot.id), (43, bot.id, bot.id), (44, 111, 222), (45, 111, None)]:
             update = Update.model_validate({"update_id": mid, "message": {
                 **common, "message_id": mid,
                 "from": {"id": sender, "is_bot": True, "first_name": "Bot"},
                 "rich_message": {"blocks": [{"type": "paragraph", "text": "Возможен снег"}]},
                 "reply_to_message": {
                     **common, "message_id": 41, "text": "Как погода?",
-                    "from": {"id": 222, "is_bot": False, "first_name": "User"},
-                },
+                    "from": {"id": target, "is_bot": target == bot.id, "first_name": "User"},
+                } if target else None,
             }})
             await dispatcher.feed_update(bot, update)
+        for mid, content in [
+            (46, {"text": "диалог"}),
+            (47, {"text": "Снег закончился"}),
+            (48, {"caption": "Упупа, а завтра?", "photo": [
+                {"file_id": "f", "file_unique_id": "u", "width": 10, "height": 10},
+            ]}),
+        ]:
+            await dispatcher.feed_update(bot, Update.model_validate({"update_id": mid, "message": {
+                **common, "message_id": mid, **content,
+                "from": {"id": 111, "is_bot": True, "first_name": "Bot"},
+            }}))
 
     asyncio.run(run())
-    generate.assert_awaited_once()
-    assert generate.await_args.kwargs["user_input"] == "Возможен снег"
-    sent, = [call.args[1] for call in request.await_args_list if isinstance(call.args[1], SendMessage)]
-    assert sent.chat_id == chat_id
-    assert sent.reply_parameters.message_id == 42
-    assert sent.text == "Ответ Упупы"
+    video.assert_not_awaited()
+    assert generate.await_count == 2
+    assert generate.await_args_list[0].kwargs["user_input"] == "Возможен снег"
+    sent = [call.args[1] for call in request.await_args_list if isinstance(call.args[1], SendMessage)]
+    assert [item.reply_parameters.message_id for item in sent] == [42, 48]
+    assert all(item.chat_id == chat_id and item.text == "Ответ Упупы" for item in sent)

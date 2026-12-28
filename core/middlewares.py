@@ -10,6 +10,7 @@ from aiogram import BaseMiddleware
 from aiogram.enums import ContentType
 from aiogram.types import Message
 
+from core.bot_appeal import bot_addresses_us
 from core.settings import (
     BLOCKED_USERS,
     BLOCKED_USERNAMES,
@@ -261,6 +262,19 @@ class IncomingMessageLogMiddleware(BaseMiddleware):
                     sorted(event.model_extra or {}),
                 )
 
+        return await handler(event, data)
+
+
+class BotAppealMiddleware(BaseMiddleware):
+    """Keep unsolicited bot traffic out of command and game handlers too."""
+
+    async def __call__(self, handler, event, data):
+        sender = event.from_user
+        if sender and sender.is_bot and not event.sender_chat:
+            if not bot_addresses_us(event, data["bot"].id):
+                logging.info("Skipped unaddressed bot message: chat=%s message_id=%s",
+                             event.chat.id, event.message_id)
+                return None
         return await handler(event, data)
 
 
