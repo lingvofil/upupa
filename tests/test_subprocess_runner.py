@@ -370,3 +370,19 @@ def test_production_code_spawns_processes_only_through_runner():
         "Внешние процессы запускаются только через infrastructure.subprocess_runner "
         f"(таймаут и убийство при отмене): {offenders}"
     )
+
+
+def test_line_worker_discards_timed_out_stream():
+    async def scenario():
+        worker = subprocess_runner.LineWorker(timeout=0.2)
+        try:
+            with pytest.raises(asyncio.TimeoutError):
+                await worker.request([sys.executable, "-c", "import time; time.sleep(10)"], b"late")
+            worker.timeout = 5
+            echo = [sys.executable, "-u", "-c", "import sys\nfor s in sys.stdin: print(s.strip())"]
+            results = await asyncio.gather(worker.request(echo, b"one"), worker.request(echo, b"two"))
+            assert [r.strip() for r in results] == [b"one", b"two"]
+        finally:
+            await worker.close()
+
+    asyncio.run(scenario())
