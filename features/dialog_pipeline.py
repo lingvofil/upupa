@@ -253,6 +253,11 @@ async def process_general_dialog_message(message: Message) -> None:
             settings=chat_settings.get(chat_id, {}),
             bot=bot,
         )
+        if is_bot_message:
+            logging.info(
+                "Bot dialog reply sent: chat=%s user_id=%s reply_to=%s",
+                chat_id, sender.id, getattr(message, "message_id", None),
+            )
         return
 
     logging.info(

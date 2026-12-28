@@ -602,3 +602,61 @@ def test_serious_mode_reply_keeps_pleading_queue(monkeypatch):
         "role": "assistant",
         "content": "continued answer",
     }
+
+
+def test_dispatcher_replies_to_rich_bot_message_once(monkeypatch, tmp_path):
+    import time
+    from unittest.mock import AsyncMock
+
+    from aiogram import Bot, Dispatcher
+    from aiogram.methods import SendMessage
+    from aiogram.types import Update
+
+    from AI.dialog import generation
+    from AI.dnd import dnd_router
+    from app.bootstrap import UpupaApplication, get_main_router
+    from core import loader
+
+    monkeypatch.chdir(tmp_path)
+    bot = Bot("123456:dialogue-test")
+    monkeypatch.setattr(loader, "_bot", bot)
+    dispatcher = Dispatcher()
+    # Restore the shared routers after exercising production middleware and filters.
+    for router in (dnd_router, get_main_router()):
+        monkeypatch.setattr(router, "_parent_router", None)
+    UpupaApplication(bot, dispatcher).configure_dispatcher()
+    monkeypatch.setattr("features.chronicle.integration.capture_chronicle_message", AsyncMock())
+    monkeypatch.setattr("features.statistics.log_message", AsyncMock())
+
+    chat_id = -1001234567890
+    monkeypatch.setitem(generation.chat_settings, str(chat_id), {
+        "dialog_enabled": True, "prompt": "base prompt", "prompt_name": "упупа",
+        "active_model": "gemini",
+    })
+    generate = AsyncMock(return_value="Ответ Упупы")
+    monkeypatch.setattr(generation, "generate_response", generate)
+    monkeypatch.setattr(generation, "needs_web_search", lambda _: False)
+    request = AsyncMock(return_value=True)
+    monkeypatch.setattr(bot.session, "make_request", request)
+
+    async def run():
+        common = {"date": int(time.time()), "chat": {"id": chat_id, "type": "supergroup"}}
+        for mid, sender in [(42, 111), (43, bot.id)]:
+            update = Update.model_validate({"update_id": mid, "message": {
+                **common, "message_id": mid,
+                "from": {"id": sender, "is_bot": True, "first_name": "Bot"},
+                "rich_message": {"blocks": [{"type": "paragraph", "text": "Возможен снег"}]},
+                "reply_to_message": {
+                    **common, "message_id": 41, "text": "Как погода?",
+                    "from": {"id": 222, "is_bot": False, "first_name": "User"},
+                },
+            }})
+            await dispatcher.feed_update(bot, update)
+
+    asyncio.run(run())
+    generate.assert_awaited_once()
+    assert generate.await_args.kwargs["user_input"] == "Возможен снег"
+    sent, = [call.args[1] for call in request.await_args_list if isinstance(call.args[1], SendMessage)]
+    assert sent.chat_id == chat_id
+    assert sent.reply_parameters.message_id == 42
+    assert sent.text == "Ответ Упупы"

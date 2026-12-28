@@ -289,7 +289,7 @@ def test_background_seeks_randomly_and_ducks_under_speech(monkeypatch, tmp_path)
     assert spoken > 8 * music_with_speech
 
 
-def test_history_includes_bots_and_own_sent_messages_without_triggering_bot_updates():
+def test_history_includes_all_bots_but_only_suppresses_our_own_updates():
     from aiogram import Router
 
     async def run():
@@ -309,9 +309,12 @@ def test_history_includes_bots_and_own_sent_messages_without_triggering_bot_upda
             outgoing = feature.DialogueVideoSentMessagesMiddleware()
             assert await outgoing(AsyncMock(return_value=own), bot, SendMessage(chat_id=-10001, text=own.text)) is own
 
+            await dispatcher.feed_update(bot, Update(update_id=5, message=own))
+            assert received == []
+
             other = message(7, "Реплика другого бота", author=22, is_bot=True)
             await dispatcher.feed_update(bot, Update(update_id=7, message=other))
-            assert received == []
+            assert received == [7]
 
             quoted = message(4, "Бот в цитате", author=33, is_bot=True)
             human = message(8, "Ответ человека").model_copy(update={"reply_to_message": quoted})
@@ -320,6 +323,6 @@ def test_history_includes_bots_and_own_sent_messages_without_triggering_bot_upda
         history = feature._history[(-10001, 11)]
         assert [line.text for line in history] == [quoted.text, own.text, other.text, human.text]
         assert history[-1].reply_to_id == 4
-        assert received == [8]
+        assert received == [7, 8]
 
     asyncio.run(run())
