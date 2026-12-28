@@ -30,7 +30,7 @@ button:disabled { cursor: default; }
 .top h1 { margin: 0; display: flex; gap: 10px; align-items: center; font: 400 clamp(2.05rem, 5vw, 3.4rem)/.95 Georgia, serif; letter-spacing: -.045em; }
 .top h1 span { width: 18px; height: 30px; background: conic-gradient(from 40deg at 48% 30%, #f4fcff, #60a7c4, #94e1fb, #effcff); clip-path: polygon(50% 0, 100% 30%, 51% 100%, 0 34%); }
 .top p { margin: 0; color: var(--muted); font-size: .9rem; text-align: right; }
-.roofs { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; padding: 4px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 10px; background: #112035; }
+.roofs { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; padding: 4px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 10px; background: #112035; }
 .game-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; color: var(--muted); font-size: .84rem; }
 .game-tools label { display: flex; gap: 4px; align-items: center; }
 .game-tools button, select, dialog button { font: inherit; color: #eaf6ff; background: #1c334c; border: 1px solid #506b86; border-radius: 6px; padding: 5px 7px; min-height: 35px; }
@@ -42,6 +42,10 @@ dialog p { font-size: .85rem; color: var(--muted); }
 dialog h2 { margin: 0 0 8px; }
 dialog label { font-size: .85rem; }
 #score-status { margin-top: 7px; }
+.help-steps { padding-left: 1.35rem; color: var(--muted); line-height: 1.45; }
+.help-steps li + li { margin-top: 6px; }
+.game-footer { margin-top: 12px; }
+.game-footer button { min-height: 36px; }
 .roofs button { min-height: 43px; padding: 3px 2px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #e3edf9; font-size: .9rem; font-weight: 650; }
 .roofs button[aria-pressed="true"] { background: #253f56; border-color: #8db1cb; color: var(--ice); }
 .roofs button[data-done="true"]::after { content: ' ✓'; color: #a0dfd4; }
@@ -50,6 +54,10 @@ dialog label { font-size: .85rem; }
 .stage, .console { border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 16px 36px #030b166b; background: var(--card); }
 .stage { position: relative; overflow: hidden; height: clamp(340px, 69vh, 560px); background: #202f48; }
 #ice-view { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; cursor: crosshair; }
+#game-status { position: absolute; inset: 0; z-index: 1; display: grid; align-content: center; justify-items: center; gap: 12px; margin: 0; padding: 18px; text-align: center; background: var(--card); }
+#game-status:not([data-error])::before { content: ''; width: 22px; height: 22px; border: 2px solid var(--line); border-top-color: var(--ice); border-radius: 50%; animation: game-spinner .8s linear infinite; }
+@keyframes game-spinner { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #game-status::before { animation: none; } }
 .stage-hud { position: absolute; inset: 11px 11px auto; display: flex; justify-content: space-between; pointer-events: none; }
 .reading { display: grid; gap: 2px; min-width: 85px; padding: 5px 8px 6px; border: 1px solid #738da77d; border-radius: 7px; background: #0b1728e8; text-shadow: 0 1px 3px #0a1524; }
 .reading span { color: #bfd2e8; font-size: .75rem; }
@@ -80,6 +88,20 @@ dialog label { font-size: .85rem; }
 .secondary { flex: 0 0 auto; min-width: 68px; padding: 5px 9px; border: 1px solid #6789ab; color: #eafbff; background: #233d57; }
 .secondary:disabled { opacity: .55; }
 .secondary:enabled:hover { background: #304a64; }
+#harvest {
+  position: absolute;
+  bottom: 9px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding-inline: 14px;
+  color: #102939;
+  background: var(--ice);
+  border-color: var(--ice);
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+#harvest:enabled:hover { background: #d9faff; }
+#harvest:disabled { opacity: 1; color: var(--muted); background: #0b1728e8; border-color: #607a94; }
 .shortcuts { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; color: var(--muted); font-size: .77rem; padding-top: 6px; }
 .quiet { border: 0; padding: 0 1px; text-decoration: underline; text-underline-offset: 3px; background: transparent; color: var(--ice); white-space: nowrap; font-size: .82rem; }
 #reset { min-height: 28px; }
@@ -104,6 +126,7 @@ dialog label { font-size: .85rem; }
   .top h1 span { height: 25px; width: 15px; }
   .roofs { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 3px; gap: 2px; margin-bottom: 6px; }
   .roofs button { font-size: .81rem; min-height: 40px; }
+  .roofs button:last-child { grid-column: 1 / -1; }
   .layout { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .stage { height: clamp(230px, 47vh, 420px); height: clamp(230px, 47svh, 420px); }
   .stage-hud { inset: 6px 6px auto; }
@@ -122,3 +145,77 @@ dialog label { font-size: .85rem; }
   .roofs button { font-size: .74rem; }
   .stage { height: clamp(235px, 49svh, 370px); }
 }
+
+
+/* Winter village */
+body { background:linear-gradient(#08193399,#08192dee),url("?view=sasulka&asset=village.webp") center/cover fixed; }
+.shell:has(#world:not([hidden])) { max-width:620px }
+.top h1 { font-size:clamp(23px,7vw,41px);font-weight:bold;font-style:italic; color:#e7faff;text-shadow:0 3px #336992,0 0 24px #70dcff66 }
+.top-tools,.extras,.journey,.game-footer {display:flex;gap:6px;align-items:center;justify-content:space-between}
+.top-tools button,.extras button {background:#12304cde;border:1px solid #729db566;border-radius:13px;font-size:13px;min-height:40px;padding:0 12px;color:#dcf6ff;font-weight:600}
+.top-tools button:hover,.extras button:hover {background:#245478}
+.journey {padding:8px 10px 12px;color:#b8e4ff;font-size:clamp(12px,3.3vw,16px);font-weight:600}
+#rank,#prize,#daily {color:#ffd78d}
+#world .roofs {position:relative;display:block;height:clamp(385px,61svh,620px);border:1px solid #92cae588;border-radius:24px;overflow:hidden;background:linear-gradient(#09285322,#0a234153),url("?view=sasulka&asset=village.webp") center/cover;box-shadow:inset 0 0 45px #051b39a8,0 8px 30px #04132766}
+.roofs>svg {position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:#ffedb9;stroke-width:3;stroke-linecap:round;stroke-dasharray:2 8;filter:drop-shadow(0 1px 3px #442500)}
+#world .roofs button {position:absolute;display:flex;align-items:center;flex-direction:column;justify-content:center;transform:translate(-50%,-40%);border:none;background:none;width:29%;padding:0;gap:0;text-shadow:0 1px 5px #031735}
+.roofs button svg {width:clamp(42px,6.6svh,66px);aspect-ratio:1;padding:8px;background:radial-gradient(at 50% 20%,#42789b,#102844);fill:#90dffb33;stroke:#cff7ff;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round;border:2px solid #8acce2;border-radius:50%;box-shadow:0 4px 0 #092037,0 6px 12px #08234099}
+.roofs button[data-locked=true] svg {background:#18324a;stroke:#93adc2;border-color:#58758b}
+.roofs button[aria-pressed=true] svg,.roofs button:hover svg {background:linear-gradient(#ffeea3,#ffa53f);border-color:#ffefb6;stroke:#633816;box-shadow:0 0 0 5px #ffcf6d54,0 0 24px #ffc14c}
+.roofs button span,.roofs button small {background:#071d35e8;color:#edf9ff;border-radius:9px;padding:2px 7px;font-size:clamp(12px,3.1vw,15px)}
+.roofs button small {padding:0 6px 2px;color:#a6eaff;font-size:11px;margin-top:-1px}
+.roofs button[data-locked=true] small {color:#bdd0e2}
+.roofs button[data-done=true]::after {position:absolute;right:17%;top:0;background:#087868;color:white;border-radius:50%;padding:2px 6px}
+#map-tip {min-height:35px;display:grid;place-items:center;text-align:center;font-size:13px;color:#dbedff;padding:3px}
+#continue,.extras button {width:100%}
+.extras {margin-top:9px}
+.primary,#harvest:enabled {border-radius:14px;background:linear-gradient(#e0fbff,#73daff);box-shadow:inset 0 -3px #3186ac66;font-size:16px}
+#continue {background:linear-gradient(#ffebaa,#ffb954);color:#472c14;border-color:#ffdb91;box-shadow:inset 0 -3px #b6643570}
+#skins {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#skins button {display:grid;gap:3px;text-align:left;grid-template-columns:28px 1fr;align-items:center;font-size:13px}
+#skins button i {grid-row:span 2;width:24px;height:46px;clip-path:polygon(50% 0,100% 24%,52% 100%,0 24%)}
+#skins button:disabled {color:#a6b8c5;background:#0d2032}
+#skins button[aria-pressed=true] {border-color:var(--gold);color:var(--gold)}
+#pickup {position:absolute;top:10px;left:50%;transform:translateX(-50%);background:#102842dc;padding:5px 9px;border-radius:15px;pointer-events:none;color:#b9f4ff;font-size:12px}
+#location {font-size:15px;color:#ffdc95;margin-right:auto}
+.stage,.console,dialog {border-radius:18px;border-color:#6596b877}
+.console {background:linear-gradient(145deg,#193651,#0c1e35)}
+#prize {font-weight:700}
+@media(max-width:710px) {
+  .top-tools button {font-size:12px;padding:0 8px}
+  .stage {height:clamp(235px,min(121vw,100svh - 355px),560px)}
+  .game-tools label {font-size:12px}
+  .shell:has(#world:not([hidden])) {max-width:510px}
+  #skins b {overflow-wrap:anywhere}
+}
+@media(max-width:370px) {
+  .top-tools {gap:3px}
+  .top-tools button {font-size:11px;padding:0 5px}
+  .top h1 span {display:none}
+  #world .roofs {height:382px}
+  .roofs button svg {width:40px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .roofs button[aria-pressed=true] svg {animation:breathe 2.4s infinite ease-in-out}
+ #prize:not(:empty) {animation:awarded .5s ease-out}
+ @keyframes breathe {50%{transform:translateY(-4px)}}
+ @keyframes awarded {from {opacity:0;transform:translateY(8px)}}
+}
+
+#badges {list-style:none;padding:0;color:var(--muted);font-size:14px}
+#badges li {margin:8px 0}
+#badges .earned {color:var(--gold)}
+.top-tools button {white-space:nowrap}
+@media(max-width:500px){
+ .shell:has(#play:not([hidden])) .top h1 {display:none}
+ .shell:has(#play:not([hidden])) .top-tools {width:100%;justify-content:space-between}
+ #home {margin-right:auto}
+ .top-tools button {padding:0 10px;font-size:13px}
+}
+@media(max-width:355px){.top-tools button {padding:0 7px;font-size:12px}}
+
+#skins button {grid-template-columns:26px minmax(0,1fr);overflow-wrap:anywhere}
+
+#result-title:focus {outline:none}
+
+.tagline { font-size: 13px; color: var(--muted); }

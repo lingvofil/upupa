@@ -14,7 +14,8 @@ from infrastructure.persistence.sasulka_ranking import SasulkaRanking
 
 
 ASSETS = PROJECT_ROOT / "assets" / "sasulka_app"
-STATIC_FILES = {"drop.css", "drop.js", "drop-engine.js", "drop-scene.js", "drop-ranking.js", "village.webp"}
+STATIC_FILES = {"drop.css", "drop.js", "drop-engine.js", "drop-scene.js", "drop-ranking.js",
+                "winter.js", "village.webp"}
 CONTENT_TYPES = {".css": "text/css", ".js": "text/javascript", ".webp": "image/webp"}
 STORE = SasulkaRanking(SASULKA_RANKING_PATH)
 USERNAME = re.compile(r"[a-zA-Z0-9_]{1,32}")
