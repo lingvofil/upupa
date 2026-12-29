@@ -60,7 +60,6 @@ def _history(db, owner):
     return [dict(row) for row in db.execute("""
         SELECT id, story, json_extract(record, '$.client') AS client, json_extract(record, '$.title') AS title,
                json_extract(record, '$.keepsake') AS keepsake, json_extract(record, '$.type') AS archetype,
-               json_extract(record, '$.business.id') AS line, json_extract(record, '$.business.delta') AS delta,
                json_extract(record, '$.fee') AS fee, json_type(record, '$.reply')='null' AS waiting
         FROM visits WHERE owner=? ORDER BY rowid DESC
     """, (owner,))]
@@ -77,11 +76,34 @@ def _money(db, owner, history, purchases):
     income = db.execute("SELECT income, album FROM dream_paths WHERE owner=?", (owner,)).fetchone()
     if income:
         fees.append(dreams.corrected_income(income[0], json.loads(income[1])))
+    empire = db.execute("SELECT earned, spent FROM empires WHERE owner=?", (owner,)).fetchone()
     cost = sum(purchases.values())
+    if empire:
+        fees.append(empire["earned"])
+        cost += empire["spent"]
     return {"balance": chat[0] + sum(fees) - cost,
             "earned": chat[1] + sum(fee for fee in fees if fee > 0),
             "lost": chat[2] - sum(fee for fee in fees if fee < 0),
-            "spent": chat[3] + cost, "items": [k for k in purchases if not k.startswith("business:")]}
+            "spent": chat[3] + cost, "items": list(purchases)}
+
+
+def _empire(db, owner, command):
+    row = db.execute("SELECT rev, city FROM empires WHERE owner=?", (owner,)).fetchone()
+    now = int(time.time())
+    rev, city = (row["rev"], json.loads(row["city"])) if row else (0, business.new(now))
+    balance = _money(db, owner, _history(db, owner), _purchases(db, owner))["balance"]
+    payout = None
+    if "action" in command:
+        if command.get("cityRev") != rev:
+            raise StaleTurn("Город изменился. Проверьте свежую сводку.")
+        old_net = city["earned"] - city["spent"]
+        payout = business.act(city, command, balance, now)
+        balance += city["earned"] - city["spent"] - old_net
+        rev += 1
+        db.execute("INSERT OR REPLACE INTO empires VALUES (?, ?, ?, ?, ?, ?, ?)",
+                   (owner, rev, json.dumps(city), city["earned"], city["spent"],
+                    city["worth"], sum(bool(level) for level in city["levels"])))
+    return {"cityRev": rev, "city": business.view(city, now), "balance": balance, "payout": payout}
 
 
 def _interior(history, purchases, money):
@@ -89,7 +111,6 @@ def _interior(history, purchases, money):
     earned = {row["archetype"] for row in history if row["keepsake"]}
     balance, spent = money["balance"], money["spent"]
     return {"balance": balance, "fees": balance + spent, "spent": spent,
-            "business": business.portfolio(purchases, history),
             "items": [item.key for item in items], "rank": salon.room_rank(purchases),
             "picture": miniapp.room_picture(set(purchases) & salon.ALL_ITEMS.keys()),
             "collection": [{"id": item.key, "name": item.name, "picture": miniapp.shop_picture(item.key),
@@ -138,6 +159,8 @@ def _leaderboard(db, owner, period):
             SELECT d.owner, sum(a.value), count(*)
             FROM dream_paths d, json_each(d.album) a WHERE ?1='dreams'
             GROUP BY d.owner
+            UNION ALL
+            SELECT owner, worth, sites FROM empires WHERE ?1='empire' AND sites>0
         ), ranked AS (
             SELECT *, rank() OVER (ORDER BY earned DESC) AS place FROM totals
         ), top AS (
@@ -153,6 +176,8 @@ def _leaderboard(db, owner, period):
     for row in rows:
         entry = {"name": row["name"], "place": row["place"], "earned": row["earned"], "visits": row["visits"],
                  "self": row["owner"] == owner}
+        if period == "empire":
+            entry["sites"] = row["visits"]
         if period == "dreams":
             entry["endings"] = row["visits"]
         if row["in_top"]:
@@ -181,6 +206,9 @@ class GuruVisits:
     def _database(self, *, write=False):
         with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
             db.row_factory = sqlite3.Row
+            db.execute("""CREATE TABLE IF NOT EXISTS empires (
+                owner INTEGER PRIMARY KEY, rev INTEGER, city TEXT, earned INTEGER, spent INTEGER,
+                worth INTEGER, sites INTEGER)""")
             db.execute("CREATE TABLE IF NOT EXISTS salons (owner INTEGER PRIMARY KEY, rev INTEGER, active TEXT)")
             db.execute("""CREATE TABLE IF NOT EXISTS radio_nights (
                 owner INTEGER PRIMARY KEY, rev INTEGER, moves TEXT, endings TEXT)""")
@@ -254,14 +282,18 @@ class GuruVisits:
             return self._live_request(user_id, command, profile[0] if profile else None)
         update_profile = profile and op in ("home", "leaderboard", "rename")
         read_only = op in ("home", "catalog", "card", "record", "interior", "shop", "leaderboard")
+        if op == "empire" and "action" not in command:
+            read_only = True
         with self._database(write=update_profile or not read_only) as db:
+            if op == "empire":
+                return _empire(db, user_id, command)
             if op == "radio":
                 return _radio(db, user_id, command)
             if update_profile:
                 _set_profile(db, user_id, *profile)
             if op in ("leaderboard", "rename"):
                 period = command.get("period", "week")
-                if period not in ("week", "all", "dreams"):
+                if period not in ("week", "all", "dreams", "empire"):
                     raise ValueError("Неизвестный период рейтинга.")
                 if op == "rename":
                     raw = command.get("name")
@@ -302,7 +334,7 @@ class GuruVisits:
                     token = db.execute("SELECT token FROM shared WHERE visit=? AND slot=?", (record["id"], slot)).fetchone()[0]
                     db.execute("UPDATE journey SET shared=coalesce(shared,strftime('%s','now')) WHERE id=?", (record["id"],))
                     return {"token": token, "card": card}
-            changed = op in ("start", "greet", "move", "reply", "leave", "buy", "invest", "dream")
+            changed = op in ("start", "greet", "move", "reply", "leave", "buy", "dream")
             if changed and command.get("rev") != rev:
                 raise StaleTurn("Салон открыт ещё в одном окне. Показан последний ход.")
             history = _history(db, user_id)
@@ -338,8 +370,6 @@ class GuruVisits:
                 story = _pick_guest(db, user_id, history, random.Random())
                 items = salon.owned_items(purchases, catalog=salon.ALL_ITEMS)
                 active = miniapp.new_visit(story, (item.key for item in items), recently_seen=_recent_tarot_art(db, user_id))
-                if command.get("line") is not None:
-                    active["business"] = business.book(command["line"], purchases)
                 db.execute("INSERT INTO journey(id,owner,story,started) VALUES (?,?,?,strftime('%s','now'))",
                            (active["id"], user_id, story))
             elif op == "greet":
@@ -369,8 +399,6 @@ class GuruVisits:
                                (active["id"],))
                 if session.finished:
                     record = miniapp.close_visit(session, result.events)
-                    if active.get("business"):
-                        business.settle(record, active["business"], session.state.vision is not None)
                     db.execute("INSERT INTO visits VALUES (?, ?, ?, ?)",
                                (record["id"], user_id, record["story"], json.dumps(record, ensure_ascii=False)))
                     db.execute("UPDATE journey SET finished=strftime('%s','now') WHERE id=?", (active["id"],))
@@ -385,11 +413,6 @@ class GuruVisits:
                 db.execute("UPDATE visits SET record=? WHERE id=? AND owner=?",
                            (json.dumps(record, ensure_ascii=False), record["id"], user_id))
                 db.execute("UPDATE journey SET returned=strftime('%s','now') WHERE id=?", (record["id"],))
-            elif op == "invest":
-                balance = _money(db, user_id, history, purchases)["balance"]
-                key, price = business.upgrade(command.get("line"), command.get("level"), purchases, balance)
-                db.execute("INSERT INTO purchases VALUES (?, ?, ?)", (user_id, key, price))
-                purchases[key] = price
             elif op == "buy":
                 key = command.get("item")
                 balance = _money(db, user_id, history, purchases)["balance"]
@@ -406,8 +429,6 @@ class GuruVisits:
                 db.execute("INSERT OR REPLACE INTO salons VALUES (?, ?, ?)", (user_id, rev, json.dumps(active)))
             if active and current is None:
                 current = miniapp.scene(*miniapp.replay(active), greeting_pending=active.get("greeting_pending", False))
-            if active and active.get("business"):
-                current["business"] = active["business"]
             if op == "reply" or (op == "move" and active is None):
                 history = _history(db, user_id)
             opened = {row["story"] for row in history} | _seen_bonus(db, user_id)
