@@ -10,7 +10,7 @@ from time import monotonic
 
 import pytz
 
-from features.channel import external_mentions, reposts
+from features.channel import external_mentions, reposts, year_end
 from features.channel.cringedep_service import CHANNEL_TARGET, publish_channel_post
 from features.channel.mood import burst_probability, daily_post_target, get_current_mood
 from features.channel.polls import process_due_polls
@@ -289,6 +289,8 @@ async def channel_scheduler_loop(bot) -> None:
 
     await asyncio.sleep(60)
     last_repost_scan = None
+    recap_done = False
+    recap_retry = None
     while True:
         if last_repost_scan is None or monotonic() - last_repost_scan >= REPOST_SCAN_INTERVAL_SECONDS:
             last_repost_scan = monotonic()
@@ -299,6 +301,13 @@ async def channel_scheduler_loop(bot) -> None:
 
         try:
             now = datetime.now(MOSCOW_TZ)
+            if not recap_done and year_end.due(now) and (recap_retry is None or now >= recap_retry):
+                try:
+                    await year_end.publish_once(bot, now)
+                    recap_done = True
+                except Exception:
+                    recap_retry = now + timedelta(minutes=5)
+                    logging.exception("[channel] year-end post failed")
             await process_due_polls(bot, channel_target=CHANNEL_TARGET)
             try:
                 await process_followup(bot, now=now)
