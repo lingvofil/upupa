@@ -200,7 +200,9 @@ function citySite(i) {
     node("p", s.note), cityLabel("Базовая выручка за 15 мин", rubles(s.sales*(level || 1))),
     cityLabel("Аренда", "−" + rubles(s.rent*(level || 1))));
   if (i === 4) body.append(node("p", "Первый уровень даёт 24 ч автономной работы, третий — 48 ч. Обучение вдвое дешевле."));
-  if (i === 1 || i === 2) body.append(cityLabel("Свечи на складе", c.stock + " / 80"));
+  if (i === 1 || i === 2) body.append(cityLabel("Свечи на складе", c.stock + " / 80"),
+    node("small", "На рынке · " + (c.listed?.stock || 0) + "  /  Запас от автопродажи · " + (c.keep || 0)),
+    button("Чёрный рынок и запас →", () => openLeague(false, "bazaar")));
   if (i === 1) body.append(node("p", "За смену отливаем " + 2*(level || 1) + " шт. Воск закупается автоматически по 4 ₽ на свечу. Полный склад останавливает отливку."));
   if (level && i === 2) {
     body.append(node("p", "Цена одной свечи и спрос за смену"));
@@ -322,7 +324,7 @@ function cityBooks(pane) {
 function cityEvent() {
   const c = cityData.city, [title, description, publicity, goods] = c.story;
   const supply = button(goods + " · 20 свечей", () => cityAct("event", {choice:1}));
-  supply.disabled = c.stock > 60;
+  supply.disabled = c.stock + (c.listed?.stock || 0) > 60;
   cityModal(title, cityArt(15), node("p", description),
     button(publicity + " · +15% выручки на 2 ч", () => cityAct("event", {choice:0}), "primary"),
     supply, node("small", "На складе " + c.stock + " из 80 свечей. Для поставки нужно 20 свободных мест."));

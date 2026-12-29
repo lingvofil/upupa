@@ -1459,6 +1459,11 @@ async function boot() {
   else if (invitation) await liveCommand("live_view", { id: invitation[1], rev: null });
   else if (key === "guru_empire") await businessPage();
   else if (key === "guru_league") await businessPage("league");
+  else if (key === "guru_bazaar") await openLeague(false, "bazaar");
+  else if (/^guru_coven(?:_[a-f0-9]{20})?$/.test(key)) {
+    covenCode = key.split("_")[2] || "";
+    await openLeague(false, "covens");
+  }
   else if (key === "guru_salon") salon();
   else if (key === "guru_radio") radioNight();
   else if (key === "guru_dream") dreamRoom();

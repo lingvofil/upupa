@@ -103,13 +103,13 @@ def shift(city):
         report["rent"] += rent
         report["wages"] += wages
         if i == 1:
-            made = min(level*2, 80 - city["stock"])
+            made = min(level*2, 80 - city["stock"] - city.get("listed", {}).get("stock", 0))
             city["stock"] += made
             report["wax"] = made*4
             report["made"] = made
         if i == 2:
             demand, price = PRICES[city["price"]]
-            sold = min(city["stock"], demand * level)
+            sold = min(max(0, city["stock"] - city.get("keep", 0)), demand * level)
             city["stock"] -= sold
             report["sales"] += sold * price
             report["sold"] = sold
@@ -208,7 +208,7 @@ def act(city, cmd, balance, now):
         if index(cmd, "choice", 2) == 0:
             city["boost"] += 8
         else:
-            if city["stock"] > 60:
+            if city["stock"] + city.get("listed", {}).get("stock", 0) > 60:
                 raise ValueError("Освободите 20 мест на складе.")
             city["stock"] += 20
         city["event"] = None

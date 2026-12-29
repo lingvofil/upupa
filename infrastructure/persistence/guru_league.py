@@ -3,6 +3,7 @@ import json
 import secrets
 
 from games.guru import business
+from infrastructure.persistence import guru_bazaar, guru_covens
 
 DAY = 86400
 OFFSET = 3 * 3600  # Moscow
@@ -13,6 +14,8 @@ NAMES = """SELECT m.owner, m.tag, m.active,
 
 
 def schema(db):
+    guru_bazaar.schema(db)
+    guru_covens.schema(db)
     db.execute("""CREATE TABLE IF NOT EXISTS league_members (
         owner INTEGER PRIMARY KEY, tag TEXT UNIQUE NOT NULL, active INTEGER NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS league_moves (
@@ -99,6 +102,7 @@ def campaign(db, owner, city, cmd, me, day, week):
     else:
         raise ValueError("Для бдения нужны 10 свечей или выберите другое действие.")
     db.execute("INSERT INTO league_moves VALUES (?,?,?,?,?,?)", (day, owner, move, d, points, target))
+    guru_covens.record(db, owner, day, d, move, points)
 
 
 def assets(city):
@@ -202,9 +206,15 @@ def act(db, owner, city, cmd, balance, now, wallet):
     elif not me:
         raise ValueError("Откройте заведение и вступите в лигу.")
     elif action == "leave":
+        guru_covens.leave(db, owner)
+        guru_bazaar.withdraw_all(db, owner, city, now)
         db.execute("UPDATE league_members SET active=0 WHERE owner=?", (owner,))
         db.execute("""UPDATE league_offers SET status='withdrawn'
                       WHERE status='open' AND (buyer=? OR seller=?)""", (owner, owner))
+    elif isinstance(action, str) and action.startswith("coven_"):
+        guru_covens.act(db, owner, city, cmd, balance, day, week)
+    elif isinstance(action, str) and action.startswith("bazaar_"):
+        guru_bazaar.act(db, owner, city, cmd, balance, now, save)
     elif action == "campaign":
         campaign(db, owner, city, cmd, me, day, week)
     elif action == "offer":
@@ -221,7 +231,7 @@ def act(db, owner, city, cmd, balance, now, wallet):
         raise ValueError("Действие лиги недоступно.")
 
 
-def view(db, owner, now, cmd):
+def view(db, owner, now, cmd, city):
     me = member(db, owner)
     if not me:
         return {"joined": False}
@@ -247,7 +257,12 @@ def view(db, owner, now, cmd):
         if offer["status"] == "open" and left <= 0:
             offer["status"] = "expired"
         offers.append(dict(**offer, incoming=row["seller"] == owner, left=left))
-    return dict(joined=True, name=me["name"], tag=tag, day=day, until=(week+7)*DAY-OFFSET-now,
+    extra = {}
+    if cmd.get("section") == "covens":
+        extra["covens"] = guru_covens.view(db, owner, day, week, NAMES, city)
+    if cmd.get("section") == "bazaar":
+        extra["bazaar"] = guru_bazaar.view(db, owner, now, NAMES)
+    return dict(joined=True, name=me["name"], tag=tag, day=day, until=(week+7)*DAY-OFFSET-now, **extra,
                 news=gazette(db, week),
                 used=moves(db, owner, day), rivals=rivals[:8], more=len(rivals)>8, page=page, offers=offers,
                 crowns=crowns.count(tag), champions=[g[0] if g else None for g in previous],

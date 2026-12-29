@@ -5,7 +5,7 @@ const leagueName = player => player.name + " · " + player.tag.slice(-4).toUpper
 const leagueActions = {parade:"Шествие", vigil:"Бдение", show:"Гастроли", duel:"Дуэль"};
 
 async function openLeague(keep = false, tab = leagueTab, index = leaguePage) {
-  const data = await call("league", {page:index});
+  const data = await call("league", {page:index, section:tab});
   leaguePage = index;
   leagueTab = tab;
   cityData = data;
@@ -16,7 +16,7 @@ async function openLeague(keep = false, tab = leagueTab, index = leaguePage) {
 async function playLeague(action, fields, message, tab = leagueTab) {
   dialog.close();
   try {
-    cityData = await call("league", {action, ...fields, page:leaguePage, cityRev:cityData.cityRev});
+    cityData = await call("league", {action, ...fields, page:leaguePage, section:tab, cityRev:cityData.cityRev});
   } catch (error) {
     await openLeague(true);
     throw error;
@@ -40,8 +40,11 @@ function scheduleLeague() {
 function leaguePanel() {
   const {league:l, city:c} = cityData;
   const panel = node("section", "", "league"), hero = node("div", "", "league-hero");
-  hero.append(node("small", l.joined ? "СЕЗОН ДО ПОНЕДЕЛЬНИКА  ·  00:00 МСК" : "ТРИ РАЙОНА  ✧  ОДНА КОРОНА В КАЖДОМ"),
-    node("h2", "Лига салонов"));
+  const title = {covens:"Ковены", bazaar:"Чёрный рынок"}[leagueTab];
+  if (title) hero.classList.add("hero-" + leagueTab);
+  hero.append(node("small", leagueTab === "bazaar" ? "ЛИГА САЛОНОВ  ·  ТОРГОВЫЕ РЯДЫ" :
+    l.joined ? "СЕЗОН ДО ПОНЕДЕЛЬНИКА  ·  00:00 МСК" : "ТРИ РАЙОНА  ✧  ОДНА КОРОНА В КАЖДОМ"),
+    node("h2", title || "Лига салонов"));
   panel.append(hero);
   if (!l.joined) {
     const card = node("article", "", "city-card");
@@ -49,7 +52,7 @@ function leaguePanel() {
       node("p", "«Эльвира клянётся, что однажды победила здесь саму себя. Но теперь на мостах дежурят настоящие игроки»."),
       node("p", "Каждую неделю разыгрываем три короны. Ваша личная карта и выкупленные филиалы сохраняются."),
       node("p", "Участники видят ваше имя из рейтинга, доступные заведения и сотрудников. Продажа или переход возможны только с вашим согласием."),
-      c.levels.some(Boolean) ? button("Вступить в лигу бесплатно", () => playLeague("join", {}, "Добро пожаловать в лигу!", "battle"), "primary")
+      c.levels.some(Boolean) ? button("Вступить в лигу бесплатно", () => playLeague("join", {}, "Добро пожаловать в лигу!", title ? leagueTab : "battle"), "primary")
         : button("Сначала открыть заведение →", () => businessPage("map"), "primary"),
       button("Изменить имя в рейтинге", () => leaderboard("empire")));
     panel.append(card);
@@ -59,10 +62,11 @@ function leaguePanel() {
   const seals = node("div", "", "league-seals");
   seals.setAttribute("aria-label", "Печатей осталось " + left + " из 3");
   for (let i=0; i<3; i++) seals.append(node("i", i<left ? "✦" : "·", i<left ? "intact" : ""));
-  hero.append(node("p", leagueName(l)), seals);
+  hero.append(node("p", leagueName(l)));
+  if (!title) hero.append(seals);
   const tabs = node("div", "", "league-tabs");
   const count = l.offers.filter(o=>o.status === "open" && o.incoming).length;
-  for (const [key,label] of [["battle","Борьба"],["market","Салоны"],["mail","Почта" + (count ? " · " + count : "")]]) {
+  for (const [key,label] of [["battle","Борьба"],["covens","Ковены"],["bazaar","Рынок"],["market","Салоны"],["mail","Почта" + (count ? " •" : "")]]) {
     tabs.append(button(label, ()=>openLeague(false,key), leagueTab === key ? "primary" : ""));
   }
   panel.append(tabs);
@@ -113,12 +117,14 @@ function leaguePanel() {
       }
       panel.append(paper);
     }
-  } else if (leagueTab === "market") leagueMarket(panel);
+  } else if (leagueTab === "covens") renderCovens(panel);
+  else if (leagueTab === "bazaar") renderBazaar(panel);
+  else if (leagueTab === "market") leagueMarket(panel);
   else leagueMail(panel);
   panel.append(button("Пригласить соперника", () => gameInvite(cityData.invite || "?view=guru&startapp=guru_league",
     "Приглашение в лигу", "В «Гуру» делят город. Вступай в Лигу салонов и попробуй забрать у меня корону! Мой салон · " + leagueName(l))));
   panel.append(group(button("↻ Обновить", ()=>openLeague(true)),
-    button("Выйти из лиги", ()=>cityModal("Покинуть лигу?", node("p","Открытые предложения отменятся. Очки и потраченные печати сохранятся, а результаты останутся в таблице сезона."),
+    button("Выйти из лиги", ()=>cityModal("Покинуть лигу?", node("p","Вы покинете ковен без возврата взносов. Открытые предложения отменятся, товар вернётся на склад. Очки и потраченные печати сохранятся до конца сезона."),
       button("Покинуть лигу", ()=>playLeague("leave", {}, "Вы покинули лигу", "battle"))))));
   return panel;
 }
