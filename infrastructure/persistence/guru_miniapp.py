@@ -112,7 +112,7 @@ def _empire(db, owner, command):
         guru_league.save(db, owner, rev, city)
     result = {"cityRev": rev, "city": business.view(city, now), "balance": balance, "payout": payout}
     if league:
-        result["league"] = guru_league.view(db, owner, now, command)
+        result["league"] = guru_league.view(db, owner, now, command, city)
     else:
         result["incoming"] = db.execute("""SELECT count(*) FROM league_offers
             WHERE seller=? AND status='open' AND created>?""", (owner, now-guru_league.DAY)).fetchone()[0]

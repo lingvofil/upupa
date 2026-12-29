@@ -1,0 +1,53 @@
+.league-tabs { grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
+.league .hero-covens {
+  background:linear-gradient(100deg,#19142666,#251631bf 48%,#15172244),linear-gradient(transparent,#120923be),url("?view=guru&asset=display-portal.webp") center 42% /cover;
+}
+.league .hero-bazaar {
+  background:linear-gradient(transparent,#160e12ed),url("?view=guru&asset=empire-city.webp") left 10% /190% auto;
+}
+.league .hero-bazaar,.league .hero-covens { padding-top:clamp(54px,8vw,95px); }
+.guild-card .guild-art,.guild-row .guild-art {
+  width:72px; height:72px; border-radius:50%; border:1px solid var(--gold); object-fit:cover;
+  box-shadow:0 2px 14px #0007;
+}
+.guild-card .guild-art { float:left; margin:0 14px 14px 0; animation:guild-glow 3s ease-in-out infinite alternate; }
+.guild-card h3 { font:28px/1.05 var(--serif); color:#ffe7b0; margin:0 0 6px; }
+.guild-card :is(.city-line,.actions,button,details) { clear:both; }
+.guild-card .actions { margin-top:16px; }
+.guild-card details { padding:9px 0; }
+.guild-card details button { width:100%; margin-top:10px; }
+.guild-card .city-line { padding-block:5px; }
+.guild-row { display:grid; grid-template-columns:48px 1fr auto; align-items:center; gap:12px; }
+.guild-row .guild-art { width:48px; height:48px; }
+.guild-row strong { font:22px var(--serif); }
+.guild-label { display:grid; gap:6px; color:#f2deb9; }
+.guild-label input {
+  width:100%; min-width:0; font:inherit; border:1px solid var(--line); padding:11px;
+  background:#13231e; color:var(--cream); border-radius:6px;
+}
+.guild-icons { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px; }
+.guild-icons button { display:grid; justify-items:center; padding:6px 0; font-size:12px; }
+.guild-icons button[aria-pressed=true] { border-color:#ffdf91; background:#664534; }
+.guild-icons .guild-art,.city-modal > .guild-art { width:min(80%,90px); aspect-ratio:1; border-radius:50%; object-fit:cover; justify-self:center; }
+.city-modal .guild-art { max-width:100%; }
+.bazaar-nav,.bazaar-filter { display:flex; gap:6px; }
+:is(.bazaar-nav,.bazaar-filter) button { flex:1; text-align:center; font-size:14px; padding:6px 2px; }
+.bazaar-filter button { min-height:40px; }
+@keyframes guild-glow { to {box-shadow:0 0 18px #f4c16155;} }
+@media(max-width:390px) {
+  .league-tabs {gap:3px;}
+  .league-tabs button,.bazaar-filter button {font-size:12px; padding-inline:0;}
+  .guild-card .guild-art {width:56px; height:56px; margin-right:10px;}
+  .guild-card h3 {font-size:24px;}
+  .guild-card .city-line {font-size:13px;}
+}
+@media(prefers-reduced-motion:reduce) { .guild-card .guild-art { animation:none; } }
+.guild-rank > .guild-art { width:32px; height:32px; object-fit:cover; border-radius:50%; }
+.guild-rank > span { flex:1; }
+.bazaar-lots { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr)); }
+.bazaar-lots .city-card > button { margin-top:12px; }
+.guild-card .city-line span { overflow-wrap:anywhere; }
+@media(min-width:780px) {
+  .league > .guild-card > .actions { display:flex; flex-wrap:wrap; }
+  .league > .guild-card > .actions button { flex:1; text-align:center; }
+}
