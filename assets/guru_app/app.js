@@ -135,7 +135,7 @@ async function run(action) {
   } catch (err) {
     if (err.status === 409) {
       try {
-        if (page === "business") await businessPage();
+        if (page === "business") await businessPage(cityTab);
         else if (page === "live") await refreshLive(true);
         else if (page === "dream") {
           state = await call("home");
@@ -1458,6 +1458,7 @@ async function boot() {
   if (card) await shared(card[1], card[2]);
   else if (invitation) await liveCommand("live_view", { id: invitation[1], rev: null });
   else if (key === "guru_empire") await businessPage();
+  else if (key === "guru_league") await businessPage("league");
   else if (key === "guru_salon") salon();
   else if (key === "guru_radio") radioNight();
   else if (key === "guru_dream") dreamRoom();

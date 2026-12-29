@@ -32,7 +32,7 @@ async def serve_guru(request):
     asset = request.query.get("asset", "index.html")
     if asset in {"index.html", "app.js", "live.js", "effects.js", "style.css", "salon.woff2",
                  "radio.js", "radio.css", "dreams.js", "dreams.css", "ritual.js", "ritual.css",
-                 "business.js", "business.css"}:
+                 "business.js", "business.css", "league.js", "league.css"}:
         path = ASSETS / asset
     elif match := re.fullmatch(r"live-palm-(standard|earth|air|fire|water)\.jpg", asset):
         hand = match[1]
@@ -93,6 +93,8 @@ async def handle(request, owner, store, *, link, public_url="", bot=None, profil
                     pass
         else:
             result = await asyncio.to_thread(store.request, owner, body, profile=profile)
+            if op == "league":
+                result["invite"] = f"{link}?startapp=guru_league" if bot else "?view=guru&startapp=guru_league"
             room = result.get("room")
             if room and room["role"] == "host" and room["phase"] == "waiting" and room["status"] == "active":
                 start = f"guru_live_{room['id']}"

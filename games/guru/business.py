@@ -173,6 +173,7 @@ def act(city, cmd, balance, now):
             if not worker or worker["skill"] >= 3 or worker["xp"] < 4:
                 raise ValueError("Для обучения нужны четыре смены. Максимум три курса.")
             price = tuition(worker, levels)
+            worker["tuitionPaid"] = worker.get("tuitionPaid", 250*worker["skill"]*(worker["skill"]+1)) + price
             worker["skill"] += 1
             worker["xp"] -= 4
         else:

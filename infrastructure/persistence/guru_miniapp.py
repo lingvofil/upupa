@@ -12,6 +12,7 @@ import sqlite3
 import time
 
 from games.guru import business, dreams, miniapp, miniapp_live, salon, seance
+from infrastructure.persistence import guru_league
 
 
 class StaleTurn(ValueError):
@@ -88,22 +89,34 @@ def _money(db, owner, history, purchases):
 
 
 def _empire(db, owner, command):
+    def wallet(player):
+        return _money(db, player, _history(db, player), _purchases(db, player))["balance"]
+
+    league = command["op"] == "league"
     row = db.execute("SELECT rev, city FROM empires WHERE owner=?", (owner,)).fetchone()
     now = int(time.time())
     rev, city = (row["rev"], json.loads(row["city"])) if row else (0, business.new(now))
-    balance = _money(db, owner, _history(db, owner), _purchases(db, owner))["balance"]
+    balance = wallet(owner)
     payout = None
     if "action" in command:
         if command.get("cityRev") != rev:
             raise StaleTurn("Город изменился. Проверьте свежую сводку.")
         old_net = city["earned"] - city["spent"]
-        payout = business.act(city, command, balance, now)
+        if league:
+            payout = business.advance(city, now)
+            guru_league.act(db, owner, city, command, balance + (payout["profit"] if payout else 0), now, wallet)
+        else:
+            payout = business.act(city, command, balance, now)
         balance += city["earned"] - city["spent"] - old_net
         rev += 1
-        db.execute("INSERT OR REPLACE INTO empires VALUES (?, ?, ?, ?, ?, ?, ?)",
-                   (owner, rev, json.dumps(city), city["earned"], city["spent"],
-                    city["worth"], sum(bool(level) for level in city["levels"])))
-    return {"cityRev": rev, "city": business.view(city, now), "balance": balance, "payout": payout}
+        guru_league.save(db, owner, rev, city)
+    result = {"cityRev": rev, "city": business.view(city, now), "balance": balance, "payout": payout}
+    if league:
+        result["league"] = guru_league.view(db, owner, now, command)
+    else:
+        result["incoming"] = db.execute("""SELECT count(*) FROM league_offers
+            WHERE seller=? AND status='open' AND created>?""", (owner, now-guru_league.DAY)).fetchone()[0]
+    return result
 
 
 def _interior(history, purchases, money):
@@ -206,6 +219,7 @@ class GuruVisits:
     def _database(self, *, write=False):
         with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
             db.row_factory = sqlite3.Row
+            guru_league.schema(db)
             db.execute("""CREATE TABLE IF NOT EXISTS empires (
                 owner INTEGER PRIMARY KEY, rev INTEGER, city TEXT, earned INTEGER, spent INTEGER,
                 worth INTEGER, sites INTEGER)""")
@@ -282,10 +296,10 @@ class GuruVisits:
             return self._live_request(user_id, command, profile[0] if profile else None)
         update_profile = profile and op in ("home", "leaderboard", "rename")
         read_only = op in ("home", "catalog", "card", "record", "interior", "shop", "leaderboard")
-        if op == "empire" and "action" not in command:
+        if op in ("empire", "league") and "action" not in command:
             read_only = True
         with self._database(write=update_profile or not read_only) as db:
-            if op == "empire":
+            if op in ("empire", "league"):
                 return _empire(db, user_id, command)
             if op == "radio":
                 return _radio(db, user_id, command)

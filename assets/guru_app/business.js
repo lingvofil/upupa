@@ -56,6 +56,7 @@ function cityArt(index, room = false) {
 }
 
 async function businessPage(tab = "map", keepScroll = false) {
+  if (tab === "league") return openLeague(keepScroll);
   cityData = await call("empire");
   renderCity(tab, keepScroll);
 }
@@ -98,12 +99,18 @@ function renderCity(tab, keepScroll = false) {
   title.append(node("small", "ГУРУ  /  ВЛАДЕНИЯ"), node("h1", "Моя империя"));
   wallet.append(node("small", "КАССА"), node("strong", rubles(cityData.balance)));
   head.append(title, wallet);
-  for (const [key, name] of [["map","Город"],["crew","Команда"],["rivals","Районы"],["books","Отчёт"]]) {
-    const link = button(name, () => renderCity(key));
+  for (const [key, name] of [["map","Город"],["crew","Команда"],["rivals","Районы"],["league",cityData.incoming ? "Лига •" : "Лига"],["books","Отчёт"]]) {
+    const link = button(name, () => key === "league" ? openLeague(false) :
+      tab === "league" ? businessPage(key) : renderCity(key));
     link.setAttribute("aria-pressed", key === tab);
     nav.append(link);
   }
   el.dataset.tab = tab;
+  if (tab === "league") {
+    el.append(head, nav, leaguePanel());
+    mount("business", el, keepScroll);
+    return;
+  }
   map.append(img("empire-city.webp", "Ночной город и шесть заведений"));
   for (let i = 0; i < 24; i++) {
     const spark = node("i", "", "city-spark");
@@ -154,6 +161,8 @@ function renderCity(tab, keepScroll = false) {
     requestAnimationFrame(() => { if (el.isConnected) tick(); });
   }
   pane.append(dashboard);
+  if (cityData.incoming) pane.append(button("✉ Предложения игроков · " + cityData.incoming,
+    () => openLeague(false, "mail"), "city-event"));
   if (c.story) pane.append(button("✉  " + c.story[0] + "  →", cityEvent, "city-event"));
   if (tab === "map") {
     const intro = node("article", "", "city-card");
