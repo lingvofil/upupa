@@ -227,6 +227,7 @@ function door() {
 }
 async function start() {
   if (!state) state = await call("home");
+  if (!state.current && state.salon.business.some(line => line.level)) return chooseTariff();
   if (!state.current) state = await call("start");
   session();
 }
@@ -554,11 +555,18 @@ function session(keepScroll = false) {
     text.append(node("div", s.prompt, "prompt"));
   if (s.natal) text.append(s.natal.tension ? natalQuotes(s) : natalAspects(s));
   const choices = node("div", "", "actions");
+  if (s.phase === "questions") {
+    if (s.business) text.append(node("p", s.business.title + " · " + termsText(s.business), "ritual-note"));
+    const visions = s.actions.filter(a => a.kind === "vision");
+    if (visions.length) text.append(button("✧  Хрустальный шар · Одно видение", () => crystal(visions), "orb-entry"));
+    if (s.vision) text.append(node("p", "✧ Видение записано в журнал", "meta"));
+  }
   const rest = node("details"),
     secondary = node("div", "", "actions");
   const methods = node("div", "", "instruments");
   rest.append(node("summary", "Другие вопросы"), secondary);
   for (const a of s.actions) {
+    if (a.kind === "vision") continue;
     if (["zone", "sign", "aspect", "quote", "card", "revision", "look"].includes(a.kind) || a.id.startsWith("rd:")) continue;
     if (s.phase !== "questions" && a.kind === "question") continue;
     if (a.kind === "method") {
@@ -656,14 +664,14 @@ function salon() {
     node("h2", state.salon.rank),
     node("p", "Касса · " + rubles(state.salon.balance), "salon-balance"),
   );
-  if (state.history.length || state.salon.collection.length)
+  if (state.history.length || state.salon.spent)
     summary.append(
       node(
         "p",
         "Доходы с учётом возвратов · " + rubles(state.salon.fees),
         "cash-line",
       ),
-      node("p", "Потрачено в лавке · " + rubles(state.salon.spent), "cash-line"),
+      node("p", "Лавка и развитие · " + rubles(state.salon.spent), "cash-line"),
     );
   summary.append(
     group(
@@ -674,6 +682,7 @@ function salon() {
         () => start(),
         "primary",
       ),
+      button("Развитие бизнеса", businessPage, "orb-entry"),
       button("Открыть лавку", shop),
       button("Ловец снов", dreamRoom),
       button(radioLabel(), radioNight),
@@ -926,7 +935,7 @@ async function shop() {
 function renderShop(catalog, featured) {
   const { shop: groups, freeShop } = catalog,
     el = panel("Лавка"),
-    navigation = group(button("← В салон", salon)),
+    navigation = group(button("← В салон", salon), button("Развитие бизнеса", businessPage)),
     display = shopDisplay(
       groups.reduce((sum, group) => sum + group.items.length, 0),
       featured,
@@ -991,7 +1000,7 @@ function renderShop(catalog, featured) {
   if (featured && isLuxury(featured)) el.querySelector(".luxury-show").scrollIntoView({block: "start"});
   display.newItem?.focus({ preventScroll: true });
 }
-function confirmPurchase(item, catalog) {
+function confirmPurchase(item, catalog, onPurchased) {
   modal(
     item.name,
     img(item.picture, item.name, "object-preview"),
@@ -1006,7 +1015,8 @@ function confirmPurchase(item, catalog) {
             dialog.close();
             throw err;
           }
-          renderShop(catalog, item.id);
+          if (onPurchased) onPurchased();
+          else renderShop(catalog, item.id);
         },
         "primary",
       ),
@@ -1194,7 +1204,7 @@ function showRecord(r, firstVisit = false) {
   payment.append(
     node(
       "strong",
-      (r.fee < 0 ? "Возврат · " : "Гонорар · ") + rubles(Math.abs(r.fee)),
+      r.business ? "В кассу · " + signedMoney(r.fee) : (r.fee < 0 ? "Возврат · " : "Гонорар · ") + rubles(Math.abs(r.fee)),
     ),
   );
   if (r.payment) {
@@ -1214,9 +1224,24 @@ function showRecord(r, firstVisit = false) {
           Math.abs(rate) +
           "% от " +
           rubles(base) +
+          (base * rate % 5000 ? " (округление до 50 ₽)" : "") +
           (bonus ? " · Реклама +" + rubles(bonus) : ""),
       ),
     );
+  }
+  if (r.business) {
+    const b = r.business;
+    payment.append(node("strong", b.title + " · Уровень " + b.level));
+    for (const [label, amount] of [
+      ["За приём", r.fee - b.delta],
+      ["Премия", b.success ? b.bonus : 0],
+      ["Расходы", -b.cost],
+    ]) {
+      const row = node("div", "", "receipt-line");
+      row.append(node("span", label), node("b", signedMoney(amount)));
+      payment.append(row);
+    }
+    if (!b.success) payment.append(node("p", "Премия " + rubles(b.bonus) + " " + b.condition + "."));
   }
   body.append(payment);
   const breakdown = node("details");
@@ -1405,6 +1430,7 @@ function back() {
       "session",
       "shared",
       "shop",
+      "business",
       "leaderboard",
       "live-index",
       "live",

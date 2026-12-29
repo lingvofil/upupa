@@ -11,7 +11,7 @@ import secrets
 import sqlite3
 import time
 
-from games.guru import dreams, miniapp, miniapp_live, salon, seance
+from games.guru import business, dreams, miniapp, miniapp_live, salon, seance
 
 
 class StaleTurn(ValueError):
@@ -60,6 +60,7 @@ def _history(db, owner):
     return [dict(row) for row in db.execute("""
         SELECT id, story, json_extract(record, '$.client') AS client, json_extract(record, '$.title') AS title,
                json_extract(record, '$.keepsake') AS keepsake, json_extract(record, '$.type') AS archetype,
+               json_extract(record, '$.business.id') AS line, json_extract(record, '$.business.delta') AS delta,
                json_extract(record, '$.fee') AS fee, json_type(record, '$.reply')='null' AS waiting
         FROM visits WHERE owner=? ORDER BY rowid DESC
     """, (owner,))]
@@ -80,7 +81,7 @@ def _money(db, owner, history, purchases):
     return {"balance": chat[0] + sum(fees) - cost,
             "earned": chat[1] + sum(fee for fee in fees if fee > 0),
             "lost": chat[2] - sum(fee for fee in fees if fee < 0),
-            "spent": chat[3] + cost, "items": list(purchases)}
+            "spent": chat[3] + cost, "items": [k for k in purchases if not k.startswith("business:")]}
 
 
 def _interior(history, purchases, money):
@@ -88,6 +89,7 @@ def _interior(history, purchases, money):
     earned = {row["archetype"] for row in history if row["keepsake"]}
     balance, spent = money["balance"], money["spent"]
     return {"balance": balance, "fees": balance + spent, "spent": spent,
+            "business": business.portfolio(purchases, history),
             "items": [item.key for item in items], "rank": salon.room_rank(purchases),
             "picture": miniapp.room_picture(set(purchases) & salon.ALL_ITEMS.keys()),
             "collection": [{"id": item.key, "name": item.name, "picture": miniapp.shop_picture(item.key),
@@ -300,7 +302,7 @@ class GuruVisits:
                     token = db.execute("SELECT token FROM shared WHERE visit=? AND slot=?", (record["id"], slot)).fetchone()[0]
                     db.execute("UPDATE journey SET shared=coalesce(shared,strftime('%s','now')) WHERE id=?", (record["id"],))
                     return {"token": token, "card": card}
-            changed = op in ("start", "greet", "move", "reply", "leave", "buy", "dream")
+            changed = op in ("start", "greet", "move", "reply", "leave", "buy", "invest", "dream")
             if changed and command.get("rev") != rev:
                 raise StaleTurn("Салон открыт ещё в одном окне. Показан последний ход.")
             history = _history(db, user_id)
@@ -336,6 +338,8 @@ class GuruVisits:
                 story = _pick_guest(db, user_id, history, random.Random())
                 items = salon.owned_items(purchases, catalog=salon.ALL_ITEMS)
                 active = miniapp.new_visit(story, (item.key for item in items), recently_seen=_recent_tarot_art(db, user_id))
+                if command.get("line") is not None:
+                    active["business"] = business.book(command["line"], purchases)
                 db.execute("INSERT INTO journey(id,owner,story,started) VALUES (?,?,?,strftime('%s','now'))",
                            (active["id"], user_id, story))
             elif op == "greet":
@@ -365,6 +369,8 @@ class GuruVisits:
                                (active["id"],))
                 if session.finished:
                     record = miniapp.close_visit(session, result.events)
+                    if active.get("business"):
+                        business.settle(record, active["business"], session.state.vision is not None)
                     db.execute("INSERT INTO visits VALUES (?, ?, ?, ?)",
                                (record["id"], user_id, record["story"], json.dumps(record, ensure_ascii=False)))
                     db.execute("UPDATE journey SET finished=strftime('%s','now') WHERE id=?", (active["id"],))
@@ -379,6 +385,11 @@ class GuruVisits:
                 db.execute("UPDATE visits SET record=? WHERE id=? AND owner=?",
                            (json.dumps(record, ensure_ascii=False), record["id"], user_id))
                 db.execute("UPDATE journey SET returned=strftime('%s','now') WHERE id=?", (record["id"],))
+            elif op == "invest":
+                balance = _money(db, user_id, history, purchases)["balance"]
+                key, price = business.upgrade(command.get("line"), command.get("level"), purchases, balance)
+                db.execute("INSERT INTO purchases VALUES (?, ?, ?)", (user_id, key, price))
+                purchases[key] = price
             elif op == "buy":
                 key = command.get("item")
                 balance = _money(db, user_id, history, purchases)["balance"]
@@ -395,6 +406,8 @@ class GuruVisits:
                 db.execute("INSERT OR REPLACE INTO salons VALUES (?, ?, ?)", (user_id, rev, json.dumps(active)))
             if active and current is None:
                 current = miniapp.scene(*miniapp.replay(active), greeting_pending=active.get("greeting_pending", False))
+            if active and active.get("business"):
+                current["business"] = active["business"]
             if op == "reply" or (op == "move" and active is None):
                 history = _history(db, user_id)
             opened = {row["story"] for row in history} | _seen_bonus(db, user_id)

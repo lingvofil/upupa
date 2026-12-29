@@ -197,6 +197,7 @@ class State:
     advice: str | None = None
     ending: str | None = None
     log: list[Beat] = field(default_factory=list)
+    vision: str | None = None
     restricted_voice: tuple[str, str] | None = None
 
     @property
@@ -345,15 +346,21 @@ def _need(condition: bool, why: str) -> None:
         raise ValueError(why)
 
 
-def ask(story: Story, s: State, question_id: str, *, during_practice: bool = False) -> None:
+def ask(story: Story, s: State, question_id: str, *, during_practice: bool = False, vision: bool = False) -> None:
     content = story.content
     question = next((item for item in content.questions if item.id == question_id), None)
     allowed = s.scene == "questions" or (during_practice and s.scene in METHODS)
     _need(allowed and question is not None, "вопрос недоступен")
-    _need(len(s.questions) < content.question_limit and question_id not in s.questions, "вопрос недоступен")
+    _need(question_id not in s.questions, "вопрос недоступен")
+    if vision:
+        _need(s.vision is None and s.scene == "questions", "видение недоступно")
+        s.vision = question_id
+        push(s, "observation", "", f"В хрустале слышен голос. «{question.answer}»")
+    else:
+        _need(len(s.questions) < content.question_limit + int(s.vision is not None), "вопрос недоступен")
+        push(s, "you", "Ты", question.label)
+        push(s, "client", content.client, question.answer)
     s.questions.append(question_id)
-    push(s, "you", "Ты", question.label)
-    push(s, "client", content.client, question.answer)
     if question.observation:
         push(s, "observation", "", question.observation)
 

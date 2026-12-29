@@ -681,3 +681,75 @@ def test_signed_telegram_request_and_group_share(tmp_path, monkeypatch, draw_gue
     assert json.loads(response.text)["url"] == args["result"].reply_markup.inline_keyboard[0][0].url
     assert "prepared" not in json.loads(response.text)
     bot.save_prepared_inline_message.assert_awaited_once()
+
+
+def test_business_investments_are_atomic_and_contract_survives_upgrade(tmp_path, draw_guest):
+    store = GuruVisits(tmp_path / "business.db")
+    draw_guest(seance.LUDMILA)
+    order = {"op": "invest", "line": "club", "level": 1, "rev": 0}
+    with pytest.raises(ValueError, match="не хватает"):
+        store.request(11, order)
+    store.credit_chat("test", 11, "", 20000)
+    for invalid in ({"level": 2}, {"level": True}, {"line": "oracle"}, {"line": "bad"}):
+        with pytest.raises(ValueError):
+            store.request(11, {**order, **invalid})
+    with pytest.raises(ValueError):
+        store.request(11, {"op": "start", "line": "club", "rev": 0})
+    state = store.request(11, {**order, "price": -100})
+    assert state["salon"]["balance"] == 18200
+    with pytest.raises(StaleTurn):
+        store.request(11, order)
+    with pytest.raises(ValueError):
+        store.request(11, {**order, "rev": 1})
+    state = store.request(11, {"op": "start", "line": "club", "rev": 1})
+    state = store.request(11, {**order, "level": 2, "rev": 2})
+    assert state == GuruVisits(store.path).request(11, {})
+    assert state["current"]["business"]["level"] == 1
+    assert state["salon"]["business"][0]["level"] == 2
+    assert store.wallet(11)["items"] == []
+    for _ in range(50):
+        command = {"op": "move", "rev": state["rev"], "action": choose(state["current"], ORDERS[0])}
+        state = store.request(11, command)
+        if not state["current"]:
+            break
+    record = state["record"]
+    assert record["business"]["delta"] == 200
+    assert record["fee"] == rules._round_money(record["payment"]["base"] * record["payment"]["rate"] / 100) + 200
+    assert state["salon"]["business"][0]["net"] == -9100
+    with pytest.raises(StaleTurn):
+        store.request(11, command)
+    assert store.wallet(11)["balance"] == 10700 + record["fee"]
+    assert store.wallet(12)["balance"] == 0
+
+
+@pytest.mark.parametrize("story", miniapp.STORIES)
+def test_orb_grants_one_extra_fact_and_replays(story):
+    visit = miniapp.new_visit(story)
+    view = miniapp.scene(*miniapp.replay(visit))
+    assert not any(a["kind"] == "vision" for a in view["actions"])
+    visit["items"] = ["ball"]
+    visit["moves"] = ["orb:1"]
+    session, events = miniapp.replay(visit)
+    view = miniapp.scene(session, events)
+    assert view["vision"] and view["questionsLeft"] == 2
+    assert session.content.questions[1].answer in " ".join(view["heard"])
+    assert not any(a["id"] == "q:1" or a["kind"] == "vision" for a in view["actions"])
+    with pytest.raises(ValueError):
+        seance.act(session, 1, "orb:2", now=2)
+    visit["moves"].extend(["q:0", "q:2"])
+    assert miniapp.scene(*miniapp.replay(visit))["questionsLeft"] == 0
+    visit["moves"] = ["q:0", "q:2", "orb:1"]
+    assert miniapp.scene(*miniapp.replay(visit))["vision"]
+
+
+@pytest.mark.parametrize("line,rate,vision,delta", [
+    ("club", -50, False, 200), ("private", 100, True, -350), ("private", 150, False, 1050),
+    ("oracle", 150, False, -220), ("oracle", 60, True, -220), ("oracle", 100, True, 580),
+])
+def test_business_tariffs(line, rate, vision, delta):
+    from games.guru import business
+
+    record = {"fee": 1000, "payment": {"rate": rate}}
+    contract = business.book(line, {business.key(line, 1): 100})
+    business.settle(record, contract, vision)
+    assert record["fee"] == 1000 + delta
