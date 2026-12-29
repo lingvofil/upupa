@@ -75,13 +75,17 @@ function liveInput(room) {
 }
 
 function liveInvite(room) {
-  const url = new URL(room.invite, location.href).href;
+  gameInvite(room.invite, "Приглашение клиенту", "Приходи ко мне на живой приём в «Гуру».");
+}
+
+function gameInvite(invite, title, text) {
+  const url = new URL(invite, location.href).href;
   const link = node("input");
   link.value = url;
   link.readOnly = true;
-  link.setAttribute("aria-label", "Ссылка на живой приём");
+  link.setAttribute("aria-label", title);
   const send = button("Отправить в Telegram", () => tg.openTelegramLink(
-    "https://t.me/share/url?" + new URLSearchParams({ url, text: "Приходи ко мне на живой приём в «Гуру»." }),
+    "https://t.me/share/url?" + new URLSearchParams({ url, text }),
   ), "primary");
   const copy = button("Скопировать ссылку", async () => {
     try {
@@ -93,7 +97,7 @@ function liveInvite(room) {
       say("Скопируйте выделенную ссылку.");
     }
   });
-  modal("Приглашение клиенту", link, tg?.openTelegramLink ? group(send, copy) : group(copy));
+  modal(title, link, tg?.openTelegramLink ? group(send, copy) : group(copy));
 }
 
 function liveArt(room) {
