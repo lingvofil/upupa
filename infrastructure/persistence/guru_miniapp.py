@@ -11,7 +11,7 @@ import secrets
 import sqlite3
 import time
 
-from games.guru import dreams, miniapp, miniapp_live, salon, seance
+from games.guru import business, dreams, miniapp, miniapp_live, salon, seance
 
 
 class StaleTurn(ValueError):
@@ -76,11 +76,34 @@ def _money(db, owner, history, purchases):
     income = db.execute("SELECT income, album FROM dream_paths WHERE owner=?", (owner,)).fetchone()
     if income:
         fees.append(dreams.corrected_income(income[0], json.loads(income[1])))
+    empire = db.execute("SELECT earned, spent FROM empires WHERE owner=?", (owner,)).fetchone()
     cost = sum(purchases.values())
+    if empire:
+        fees.append(empire["earned"])
+        cost += empire["spent"]
     return {"balance": chat[0] + sum(fees) - cost,
             "earned": chat[1] + sum(fee for fee in fees if fee > 0),
             "lost": chat[2] - sum(fee for fee in fees if fee < 0),
             "spent": chat[3] + cost, "items": list(purchases)}
+
+
+def _empire(db, owner, command):
+    row = db.execute("SELECT rev, city FROM empires WHERE owner=?", (owner,)).fetchone()
+    now = int(time.time())
+    rev, city = (row["rev"], json.loads(row["city"])) if row else (0, business.new(now))
+    balance = _money(db, owner, _history(db, owner), _purchases(db, owner))["balance"]
+    payout = None
+    if "action" in command:
+        if command.get("cityRev") != rev:
+            raise StaleTurn("Город изменился. Проверьте свежую сводку.")
+        old_net = city["earned"] - city["spent"]
+        payout = business.act(city, command, balance, now)
+        balance += city["earned"] - city["spent"] - old_net
+        rev += 1
+        db.execute("INSERT OR REPLACE INTO empires VALUES (?, ?, ?, ?, ?, ?, ?)",
+                   (owner, rev, json.dumps(city), city["earned"], city["spent"],
+                    city["worth"], sum(bool(level) for level in city["levels"])))
+    return {"cityRev": rev, "city": business.view(city, now), "balance": balance, "payout": payout}
 
 
 def _interior(history, purchases, money):
@@ -136,6 +159,8 @@ def _leaderboard(db, owner, period):
             SELECT d.owner, sum(a.value), count(*)
             FROM dream_paths d, json_each(d.album) a WHERE ?1='dreams'
             GROUP BY d.owner
+            UNION ALL
+            SELECT owner, worth, sites FROM empires WHERE ?1='empire' AND sites>0
         ), ranked AS (
             SELECT *, rank() OVER (ORDER BY earned DESC) AS place FROM totals
         ), top AS (
@@ -151,6 +176,8 @@ def _leaderboard(db, owner, period):
     for row in rows:
         entry = {"name": row["name"], "place": row["place"], "earned": row["earned"], "visits": row["visits"],
                  "self": row["owner"] == owner}
+        if period == "empire":
+            entry["sites"] = row["visits"]
         if period == "dreams":
             entry["endings"] = row["visits"]
         if row["in_top"]:
@@ -179,6 +206,9 @@ class GuruVisits:
     def _database(self, *, write=False):
         with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
             db.row_factory = sqlite3.Row
+            db.execute("""CREATE TABLE IF NOT EXISTS empires (
+                owner INTEGER PRIMARY KEY, rev INTEGER, city TEXT, earned INTEGER, spent INTEGER,
+                worth INTEGER, sites INTEGER)""")
             db.execute("CREATE TABLE IF NOT EXISTS salons (owner INTEGER PRIMARY KEY, rev INTEGER, active TEXT)")
             db.execute("""CREATE TABLE IF NOT EXISTS radio_nights (
                 owner INTEGER PRIMARY KEY, rev INTEGER, moves TEXT, endings TEXT)""")
@@ -252,14 +282,18 @@ class GuruVisits:
             return self._live_request(user_id, command, profile[0] if profile else None)
         update_profile = profile and op in ("home", "leaderboard", "rename")
         read_only = op in ("home", "catalog", "card", "record", "interior", "shop", "leaderboard")
+        if op == "empire" and "action" not in command:
+            read_only = True
         with self._database(write=update_profile or not read_only) as db:
+            if op == "empire":
+                return _empire(db, user_id, command)
             if op == "radio":
                 return _radio(db, user_id, command)
             if update_profile:
                 _set_profile(db, user_id, *profile)
             if op in ("leaderboard", "rename"):
                 period = command.get("period", "week")
-                if period not in ("week", "all", "dreams"):
+                if period not in ("week", "all", "dreams", "empire"):
                     raise ValueError("Неизвестный период рейтинга.")
                 if op == "rename":
                     raw = command.get("name")

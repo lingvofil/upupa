@@ -681,3 +681,23 @@ def test_signed_telegram_request_and_group_share(tmp_path, monkeypatch, draw_gue
     assert json.loads(response.text)["url"] == args["result"].reply_markup.inline_keyboard[0][0].url
     assert "prepared" not in json.loads(response.text)
     bot.save_prepared_inline_message.assert_awaited_once()
+
+
+@pytest.mark.parametrize("story", miniapp.STORIES)
+def test_orb_grants_one_extra_fact_and_replays(story):
+    visit = miniapp.new_visit(story)
+    view = miniapp.scene(*miniapp.replay(visit))
+    assert not any(a["kind"] == "vision" for a in view["actions"])
+    visit["items"] = ["ball"]
+    visit["moves"] = ["orb:1"]
+    session, events = miniapp.replay(visit)
+    view = miniapp.scene(session, events)
+    assert view["vision"] and view["questionsLeft"] == 2
+    assert session.content.questions[1].answer in " ".join(view["heard"])
+    assert not any(a["id"] == "q:1" or a["kind"] == "vision" for a in view["actions"])
+    with pytest.raises(ValueError):
+        seance.act(session, 1, "orb:2", now=2)
+    visit["moves"].extend(["q:0", "q:2"])
+    assert miniapp.scene(*miniapp.replay(visit))["questionsLeft"] == 0
+    visit["moves"] = ["q:0", "q:2", "orb:1"]
+    assert miniapp.scene(*miniapp.replay(visit))["vision"]

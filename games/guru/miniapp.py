@@ -35,6 +35,7 @@ def new_visit(story, items=(), *, recently_seen=()):
 
 
 ITEM_NOTES = {
+    "ball": "Перед первой практикой можно услышать одно видение без расхода вопроса.",
     "deck": "Можно рассмотреть ещё одну деталь, если на карте остались неосмотренные.",
     "loupe": "Можно рассмотреть ещё один участок ладони.",
     "ledger": "Можно задать ещё один вопрос в начале приёма.",
@@ -201,7 +202,8 @@ def scene(session, events, *, greeting_pending=False):
         opening_ids = [f"q:{next(i for i, q in enumerate(questions) if q.kind == kind)}" for kind in ("check", "open")]
     result = {"client": view.client, "story": view.story, "archetype": session.content.archetype,
             "phase": view.phase, "greetingPending": greeting_pending, "bonus": guest is not None,
-            "questionsLeft": max(0, session.content.question_limit - len(session.state.questions)),
+            "questionsLeft": max(0, seance.questions_left(session)),
+            "vision": session.state.vision is not None,
             "answering": any(event.kind == "voice" for event in events),
             "mood": session.state.mood, "art": card.art if card else None,
             "artTitle": card.title if card else None, "prompt": view.prompt,

@@ -135,7 +135,8 @@ async function run(action) {
   } catch (err) {
     if (err.status === 409) {
       try {
-        if (page === "live") await refreshLive(true);
+        if (page === "business") await businessPage();
+        else if (page === "live") await refreshLive(true);
         else if (page === "dream") {
           state = await call("home");
           dreamRoom();
@@ -554,11 +555,17 @@ function session(keepScroll = false) {
     text.append(node("div", s.prompt, "prompt"));
   if (s.natal) text.append(s.natal.tension ? natalQuotes(s) : natalAspects(s));
   const choices = node("div", "", "actions");
+  if (s.phase === "questions") {
+    const visions = s.actions.filter(a => a.kind === "vision");
+    if (visions.length) text.append(button("✧  Хрустальный шар · Одно видение", () => crystal(visions), "orb-entry"));
+    if (s.vision) text.append(node("p", "✧ Видение записано в журнал", "meta"));
+  }
   const rest = node("details"),
     secondary = node("div", "", "actions");
   const methods = node("div", "", "instruments");
   rest.append(node("summary", "Другие вопросы"), secondary);
   for (const a of s.actions) {
+    if (a.kind === "vision") continue;
     if (["zone", "sign", "aspect", "quote", "card", "revision", "look"].includes(a.kind) || a.id.startsWith("rd:")) continue;
     if (s.phase !== "questions" && a.kind === "question") continue;
     if (a.kind === "method") {
@@ -656,14 +663,14 @@ function salon() {
     node("h2", state.salon.rank),
     node("p", "Касса · " + rubles(state.salon.balance), "salon-balance"),
   );
-  if (state.history.length || state.salon.collection.length)
+  if (state.history.length || state.salon.spent)
     summary.append(
       node(
         "p",
         "Доходы с учётом возвратов · " + rubles(state.salon.fees),
         "cash-line",
       ),
-      node("p", "Потрачено в лавке · " + rubles(state.salon.spent), "cash-line"),
+      node("p", "Лавка и развитие · " + rubles(state.salon.spent), "cash-line"),
     );
   summary.append(
     group(
@@ -674,6 +681,7 @@ function salon() {
         () => start(),
         "primary",
       ),
+      button("Моя империя", businessPage, "orb-entry"),
       button("Открыть лавку", shop),
       button("Ловец снов", dreamRoom),
       button(radioLabel(), radioNight),
@@ -926,7 +934,7 @@ async function shop() {
 function renderShop(catalog, featured) {
   const { shop: groups, freeShop } = catalog,
     el = panel("Лавка"),
-    navigation = group(button("← В салон", salon)),
+    navigation = group(button("← В салон", salon), button("Моя империя", businessPage)),
     display = shopDisplay(
       groups.reduce((sum, group) => sum + group.items.length, 0),
       featured,
@@ -1024,7 +1032,7 @@ function rankRow(entry) {
     name = node("div", "", "rank-name");
   name.append(
     node("strong", entry.name),
-    node("small", (entry.endings ? "Финалов · " + entry.endings : "Приёмов · " + entry.visits) + (entry.self ? " · Вы" : "")),
+    node("small", (entry.sites ? "Заведений · " + entry.sites : entry.endings ? "Финалов · " + entry.endings : "Приёмов · " + entry.visits) + (entry.self ? " · Вы" : "")),
   );
   row.append(
     node("span", String(entry.place), "rank-position"),
@@ -1035,13 +1043,14 @@ function rankRow(entry) {
 }
 
 function renderLeaderboard(period, board) {
-  const el = panel("Топ гадалок"),
+  const el = panel(period === "empire" ? "Топ империй" : "Топ гадалок"),
     tabs = group(),
     ranks = node("ol", "", "rank-list");
   for (const [id, title] of [
     ["week", "Последние 7 дней"],
     ["all", "За всё время"],
     ["dreams", "Ловцы снов"],
+    ["empire", "Империи"],
   ]) {
     const tab = button(
       title,
@@ -1054,7 +1063,8 @@ function renderLeaderboard(period, board) {
   el.append(
     node(
       "p",
-      period === "dreams" ? "Сумма лучших результатов за каждую из 12 развязок. Повторный сон может улучшить ваш рекорд."
+      period === "empire" ? "Стоимость сети по вложениям в здания, персонал и выкуп конкурентов. Расходы на рекламу не учитываются."
+        : period === "dreams" ? "Сумма лучших результатов за каждую из 12 развязок. Повторный сон может улучшить ваш рекорд."
         : "В рейтинг входят гонорары за одиночные приёмы в Mini App за вычетом возвратов.",
       "muted",
     ),
@@ -1065,7 +1075,7 @@ function renderLeaderboard(period, board) {
     el.append(ranks);
   } else
     el.append(
-      node("p", period === "dreams" ? "Пока никто не открыл финал сна." : "За этот период ещё никто не завершил приём.", "muted"),
+      node("p", period === "empire" ? "Пока никто не открыл заведение." : period === "dreams" ? "Пока никто не открыл финал сна." : "За этот период ещё никто не завершил приём.", "muted"),
     );
   if (board.own && !board.leaders.some((entry) => entry.self)) {
     const own = node("ol", "", "rank-list");
@@ -1075,6 +1085,7 @@ function renderLeaderboard(period, board) {
   el.append(
     group(
       button("Имя в рейтинге", () => changeRankName(period, board.alias, board.profileName)),
+      ...(period === "empire" ? [button("Моя империя", businessPage)] : []),
       ...(period === "dreams" ? [button("Вернуться ко снам", dreamRoom)] : []),
       button("← В салон", salon),
     ),
@@ -1214,6 +1225,7 @@ function showRecord(r, firstVisit = false) {
           Math.abs(rate) +
           "% от " +
           rubles(base) +
+          (base * rate % 5000 ? " (округление до 50 ₽)" : "") +
           (bonus ? " · Реклама +" + rubles(bonus) : ""),
       ),
     );
@@ -1405,6 +1417,7 @@ function back() {
       "session",
       "shared",
       "shop",
+      "business",
       "leaderboard",
       "live-index",
       "live",
@@ -1423,6 +1436,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   if (page === "salon") run(refreshSalon);
   else if (page === "shop") run(shop);
+  else if (page === "business" && !dialog.open) run(() => businessPage(cityTab));
   else if (page === "live") run(() => refreshLive());
 });
 document.getElementById("close").onclick = () => dialog.close();
@@ -1443,6 +1457,7 @@ async function boot() {
   const invitation = /^guru_live_([a-f0-9]{32})$/.exec(key);
   if (card) await shared(card[1], card[2]);
   else if (invitation) await liveCommand("live_view", { id: invitation[1], rev: null });
+  else if (key === "guru_empire") await businessPage();
   else if (key === "guru_salon") salon();
   else if (key === "guru_radio") radioNight();
   else if (key === "guru_dream") dreamRoom();

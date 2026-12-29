@@ -169,8 +169,8 @@ def arrival_events(session: Seance) -> tuple[DisplayEvent, ...]:
 
 # --- что можно нажать -------------------------------------------------------
 
-def _questions_left(session: Seance) -> int:
-    return session.content.question_limit - len(session.state.questions)
+def questions_left(session: Seance) -> int:
+    return session.content.question_limit + int(session.state.vision is not None) - len(session.state.questions)
 
 
 def _practice_actions(session: Seance, head: str) -> tuple[Action, ...]:
@@ -223,7 +223,7 @@ def available_actions(session: Seance) -> tuple[Action, ...]:
 
 
 def _questions(session: Seance) -> tuple[Action, ...]:
-    if _questions_left(session) <= 0:
+    if questions_left(session) <= 0:
         return ()
     return tuple(Action(f"q:{index}", question.label, "question")
                  for index, question in enumerate(session.content.questions)
@@ -234,7 +234,12 @@ def _phase_actions(session: Seance) -> tuple[Action, ...]:
     content, state, phase = session.content, session.state, session.phase
     hush = Action("hush", "🌫 Уклониться", "control")
     if phase == "questions":
-        return (*_questions(session), *_practice_actions(session, "begin"), Action("heard", "📜 Что прозвучало", "control"))
+        visions = ()
+        if session.free_order and "ball" in session.items and session.state.vision is None:
+            visions = tuple(Action(f"orb:{i}", q.label, "vision") for i, q in enumerate(content.questions)
+                            if q.id not in state.questions)
+        return (*_questions(session), *_practice_actions(session, "begin"), *visions,
+                Action("heard", "📜 Что прозвучало", "control"))
     if phase == "spread":
         return tuple(Action(f"turn:{i}", card.place, "card") for i, card in enumerate(content.cards)
                      if card.id not in state.draft.readings)
@@ -440,12 +445,15 @@ def act(session: Seance, actor_id: int, action_id: str, *, now: float) -> Seance
     metrics: list[tuple[str, dict[str, Any]]] = []
     head, _, rest = action_id.partition(":")
 
-    if head == "q":
+    if head == "orb":
+        E.ask(story, state, content.questions[int(rest)].id, vision=True)
+        events += _fresh(session)
+    elif head == "q":
         question = content.questions[int(rest)]
         E.ask(story, state, question.id, during_practice=session.free_order)
         events += _fresh(session)
         metrics.append(("action", {"kind": "question", "mode": "seance", "story": story.id, "question": question.id,
-                                   "left": _questions_left(session)}))
+                                   "left": questions_left(session)}))
     elif head == "begin":
         E.begin(story, state, "horoscope" if rest == "natal" else rest or "tarot")
         _open(session, events, natal=rest == "natal")
@@ -596,7 +604,7 @@ def _prompt(session: Seance) -> str:
     if phase == "spread":
         return "Какую карту перевернуть?"
     if phase == "questions":
-        left = _questions_left(session)
+        left = questions_left(session)
         if session.free_order:
             return "О чём спросите? Или выберите практику." if left else "С чего начнёте гадание?"
         return f"Что уточнить? Осталось вопросов: {left}" if left else "Вопросы заданы. Пора раскладывать карты."

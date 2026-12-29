@@ -138,7 +138,7 @@ function radioDoor() {
   );
   const dreamLink = button("", dreamRoom, "dream-link");
   dreamLink.append(img("display-moth.webp", ""), node("strong", "Ловец снов"), node("span", "Играть →"));
-  copy.append(dreamLink, modes, button("Лавка артефактов  ·  " + rubles(state.salon.balance), shop));
+  copy.append(dreamLink, modes, button("Моя империя · Карта города", businessPage, "city-link"), button("Лавка артефактов  ·  " + rubles(state.salon.balance), shop));
   scene.append(copy);
   mount("door", scene);
 }
