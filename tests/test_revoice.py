@@ -439,3 +439,100 @@ def test_available_voices_only_personal_and_skip_premade():
     voices = asyncio.run(run())
     assert [v.voice_id for v in voices] == ["mine"]
     assert seen_params[0]["voice_type"] == "personal"
+
+
+@pytest.mark.parametrize("status, content_type, body", [
+    (302, "text/html", b"<html>" + b"x"*229),
+    (200, "text/html; charset=UTF-8", b"<html>not audio</html>"),
+    (200, "audio/mpeg", b"ID3" + bytes(900)),
+    (200, "application/octet-stream", b""),
+    (206, "audio/mpeg", b"short"),
+])
+def test_voice_change_rejects_redirects_and_invalid_audio(status, content_type, body):
+    from services.elevenlabs import ElevenLabsRegionError
+
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(status, content=body, headers={
+            "content-type": content_type, "location": "https://geo-restriction.elevenlabs.io/",
+        })
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=True) as http:
+            client = ElevenLabsClient("fake-key", http_client=http)
+            with pytest.raises(ElevenLabsRegionError if status == 302 else ElevenLabsInvalidResponseError):
+                await client.voice_change("voice", b"source")
+        assert len(requests) == 1
+
+    asyncio.run(run())
+
+
+def test_voice_change_returns_valid_mp3():
+    frame = bytes.fromhex("fffb9064") + bytes(413)
+    audio = b"ID3" + bytes(7) + frame * 2
+
+    async def run():
+        transport = httpx.MockTransport(lambda req: httpx.Response(
+            200, content=audio, headers={"content-type": "audio/mpeg; charset=binary"}
+        ))
+        async with httpx.AsyncClient(transport=transport) as http:
+            client = ElevenLabsClient("fake-key", http_client=http)
+            assert await client.voice_change("voice", b"source") == audio
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("selection", ["random", "fixed-voice"])
+def test_geo_redirect_sends_one_piper_voice_without_notice(monkeypatch, selection):
+    from unittest.mock import AsyncMock, Mock
+    from infrastructure.ai import media_routes
+    from services import russian_speech
+
+    bot = FakeBot()
+    message = FakeMessage(reply_to_message=voice_reply())
+    config = {"revoice_voice_id": selection}
+    revoice.chat_settings["-100123"] = config.copy()
+    monkeypatch.setattr(revoice, "download_telegram_bytes", AsyncMock(return_value=b"source"))
+    transcript = Mock(return_value="Добрый день")
+    synth = AsyncMock(return_value=SimpleNamespace(data=b"piper mp3"))
+    monkeypatch.setattr(media_routes, "transcribe", transcript)
+    monkeypatch.setattr(russian_speech, "synthesize", synth)
+    paths = []
+
+    def handler(request):
+        paths.append(request.url.path)
+        return httpx.Response(302, content=b"<html>" + b"x"*229,
+                              headers={"location": "https://geo-restriction.elevenlabs.io/"})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = ElevenLabsClient("fake-key", http_client=http)
+            await revoice.handle_revoice_command(message, bot, client=client)
+            with pytest.raises(revoice.ElevenLabsRegionError):
+                await client.voice_change("voice", b"test")
+    asyncio.run(run())
+    assert len(paths) == 1
+    assert message.replies == []
+    assert len(bot.sent_voices) == 1
+    assert bot.sent_voices[0]["reply_to_message_id"] == 400
+    assert bot.sent_voices[0]["voice"].data == b"piper mp3"
+    transcript.assert_called_once_with(b"source", feature="revoice")
+    assert synth.await_args.args[0][0][0] == "Добрый день"
+    assert synth.await_args.kwargs["local_only"]
+    assert revoice.chat_settings["-100123"] == config
+
+
+def test_empty_transcript_is_not_sent(monkeypatch):
+    from unittest.mock import AsyncMock
+    from infrastructure.ai import media_routes
+    client = FakeElevenLabsClient()
+    client.raise_on_change = revoice.ElevenLabsRegionError("blocked")
+    monkeypatch.setattr(revoice, "download_telegram_bytes", AsyncMock(return_value=b"source"))
+    monkeypatch.setattr(media_routes, "transcribe", lambda *a, **k: "...")
+    message = FakeMessage(reply_to_message=voice_reply())
+    bot = FakeBot()
+    asyncio.run(revoice.handle_revoice_command(message, bot, client=client))
+    assert not bot.sent_voices
+    assert len(message.replies) == 1

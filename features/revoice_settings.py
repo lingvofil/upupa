@@ -9,7 +9,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from core.state import chat_settings
 from features.chat_settings import save_chat_settings
-from services.elevenlabs import ElevenLabsError
+from services.elevenlabs import ElevenLabsError, ElevenLabsRegionError
 from services.revoice import REVOICE_RANDOM_VOICE_ID, get_revoice_voices
 
 
@@ -46,11 +46,14 @@ async def get_revoice_settings_markup(
 
     try:
         voices = await get_revoice_voices(force_refresh=force_refresh)
-    except ElevenLabsError:
+    except ElevenLabsError as exc:
+        detail = ("Список голосов временно недоступен. Выбор сохранён."
+                  if isinstance(exc, ElevenLabsRegionError)
+                  else "Не удалось загрузить список голосов ElevenLabs.")
         text = (
             "🎙 *Переозвучка*\n\n"
             f"Сейчас: {current_label}\n\n"
-            "Не удалось загрузить список голосов ElevenLabs."
+            f"{detail}"
         )
         builder.row(
             types.InlineKeyboardButton(
