@@ -157,7 +157,11 @@ async def translate_to_en(text: str) -> str:
             f"Rules: keep the subject clear, add style/quality words like 'photorealistic, detailed, high quality, 8k'. "
             f"Max 100 words."
         )
-        result = await asyncio.to_thread(lambda: groq_ai.generate_text(translate_prompt))
+        from infrastructure.ai import routing
+        if routing.enabled():
+            result = await asyncio.to_thread(routing.generate, translate_prompt, feature="short")
+        else:
+            result = await asyncio.to_thread(lambda: groq_ai.generate_text(translate_prompt))
         result = result.strip('"\'').strip()
         logging.info(f"Translated prompt: '{text}' -> '{result}'")
         return result if result else text
@@ -387,6 +391,16 @@ async def hf_generate(prompt: str, model_id: str) -> Optional[bytes]:
 
 async def cf_generate_t2i(prompt: str) -> Optional[bytes]:
     if not CF_ACCOUNT_ID or not CF_API_TOKEN: return None
+    from infrastructure.ai import routing, budget
+    if routing.enabled():
+        def flux():
+            data = routing.cloud("@cf/black-forest-labs/flux-1-schnell", {"prompt": prompt, "steps": 4})
+            return base64.b64decode(data["image"])
+        try:
+            return await asyncio.to_thread(budget.call, "cf/flux", "image", flux, reserve=60, cap=9000)
+        except Exception as exc:
+            logging.warning("FLUX unavailable: %s", type(exc).__name__)
+            return None
     url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/@cf/stabilityai/stable-diffusion-xl-base-1.0"
     headers = {"Authorization": f"Bearer {CF_API_TOKEN}"}
     try:
@@ -480,6 +494,11 @@ async def analyze_image_for_redraw(img_bytes: bytes, prompt: str, active_model: 
     Анализирует изображение через выбранную модель.
     Если основная недоступна — автоматически падает на Gemini wrapper model.
     """
+    from infrastructure.ai import routing
+    if routing.enabled():
+        from infrastructure.ai.media_routes import analyze
+        return await asyncio.to_thread(analyze, img_bytes, "image/jpeg", prompt)
+
     if active_model == "groq":
         try:
             # vision_model уже задан в GroqWrapper при инициализации в config.py
@@ -565,7 +584,10 @@ async def handle_pun_image_command(message: types.Message):
             "Больше ничего не пиши."
                 )
         
-        if active_model == "gigachat":
+        from infrastructure.ai import routing
+        if routing.enabled():
+            pun_res = await asyncio.to_thread(routing.generate, pun_prompt, feature="short", temperature=1.0)
+        elif active_model == "gigachat":
             pun_res = await asyncio.to_thread(
                 lambda: gigachat_model.generate_content(
                     pun_prompt,

@@ -144,7 +144,8 @@ def test_prepare_reply_is_grounded_in_mention_and_keeps_source_metadata(monkeypa
     monkeypatch.setattr(external_mentions.base, "EXTERNAL_COMMENT_SOURCES", (source,))
     prompts = []
 
-    async def fake_generate(prompt: str, _chat_id: str):
+    async def fake_generate(prompt: str, _chat_id: str, *, feature):
+        assert feature == "channel"
         prompts.append(prompt)
         return "Сам позвал — теперь не жалуйся."
 

@@ -144,6 +144,9 @@ async def generate_with_active_model(prompt: str, chat_id: str) -> str:
 
     try:
         def sync_model_call():
+            from infrastructure.ai import routing
+            if routing.enabled():
+                return routing.generate(prompt, feature="game", max_tokens=2048, chat_id=chat_id)
             if active_model == "gigachat":
                 response = gigachat_model.generate_content(prompt, chat_id=int(chat_id))
                 return response.text

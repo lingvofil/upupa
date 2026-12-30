@@ -247,7 +247,7 @@ async def generate_world_news(chat_id: str, service: WorldService | None = None)
         task_name="мировые новости Мира Упупы",
     )
     try:
-        text = await _generate_with_active_model(prompt, chat_id, is_summarization=True)
+        text = await _generate_with_active_model(prompt, chat_id, is_summarization=True, feature="world")
     except Exception:
         text = ""
     cleaned = " ".join((text or "").split()).strip()

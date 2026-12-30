@@ -14,13 +14,13 @@ class GroqWrapper:
     def __init__(
         self,
         api_key: str,
-        vision_model: str = "meta-llama/llama-4-maverick-17b-128e-instruct",
+        vision_model: str = "qwen/qwen3.8-27b",
         text_model: str = "openai/gpt-oss-120b",
-        audio_model: str = "whisper-large-v3",
+        audio_model: str = "whisper-large-v3-turbo",
         tts_model: str = "canopylabs/orpheus-v1-english",
-        summarization_model: str = "groq/compound-mini",
+        summarization_model: str = "openai/gpt-oss-20b",
     ):
-        self.client = Groq(api_key=api_key) if api_key else None
+        self.client = Groq(api_key=api_key, max_retries=0, timeout=30) if api_key else None
         self.vision_model = vision_model
         self.text_model = text_model
         self.audio_model = audio_model
@@ -83,6 +83,7 @@ class GroqWrapper:
         max_retries: int | None = None,
         request_timeout_seconds: float | None = None,
         reject_truncated: bool = False,
+        model_name: str | None = None,
     ) -> str:
         if not self.client:
             return "Ключ Groq не настроен"
@@ -97,7 +98,7 @@ class GroqWrapper:
                 client = client.with_options(**options)
 
             completion = client.chat.completions.create(
-                model=self.text_model,
+                model=(model_name or self.text_model),
                 messages=[{"role": "user", "content": prompt}],
                 temperature=temperature,
                 presence_penalty=presence_penalty,
@@ -108,12 +109,12 @@ class GroqWrapper:
                 raise RuntimeError("Groq returned truncated text")
             logging.info(
                 "Groq generate_text: модель=%s, результат_длина=%s",
-                self.text_model,
+                (model_name or self.text_model),
                 len(result) if result else 0,
             )
             return TokenTrackedText(
                 result or "",
-                model_name=getattr(completion, "model", None) or self.text_model,
+                model_name=getattr(completion, "model", None) or (model_name or self.text_model),
                 usage=getattr(completion, "usage", None),
             )
         except Exception as exc:

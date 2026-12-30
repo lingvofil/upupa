@@ -32,7 +32,8 @@ def test_cringedep_pun_is_grounded_and_text_is_overlaid(monkeypatch):
     async def fake_describe(_post):
         return "Рыжий кот и фото Эда Ширана. На изображении крупная подпись «CAT SHEERAN»."
 
-    async def fake_generate(prompt: str, chat_id: str):
+    async def fake_generate(prompt: str, chat_id: str, *, feature):
+        assert feature == "channel"
         captured_prompts.append(prompt)
         assert chat_id
         if "Ответь ровно одним словом: ДА или НЕТ" in prompt:
@@ -90,7 +91,8 @@ def test_cringedep_rejects_copy_of_source_pun(monkeypatch):
     async def fake_describe(_post):
         return "Бутылка шампанского в космосе с подписью «парсекко»."
 
-    async def fake_generate(_prompt: str, _chat_id: str):
+    async def fake_generate(_prompt: str, _chat_id: str, *, feature):
+        assert feature == "channel"
         return "КАРТИНКА: бутылка шампанского летит между звёздами без текста\nПОДПИСЬ: парсекко"
 
     async def fail_image(_prompt: str):
@@ -118,7 +120,8 @@ def test_cringedep_rejects_unrelated_pun_via_grounding_judge(monkeypatch):
     async def fake_describe(_post):
         return "Рыжий кот рядом с Эдом Шираном и надписью CAT SHEERAN."
 
-    async def fake_generate(prompt: str, _chat_id: str):
+    async def fake_generate(prompt: str, _chat_id: str, *, feature):
+        assert feature == "channel"
         if "Ответь ровно одним словом: ДА или НЕТ" in prompt:
             return "НЕТ"
         return "КАРТИНКА: лавровые листья и чёрный берет без текста\nПОДПИСЬ: Лавр Гвардейский"

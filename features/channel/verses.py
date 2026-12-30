@@ -123,6 +123,7 @@ async def prepare_bawdy_verse(
         raw = await _generate_with_active_model(
             _build_prompt(mood, form, retry_note),
             str(base.SPECIAL_CHAT_ID),
+            feature="channel",
         )
         text = (raw or "").strip()
         reason = _validate_verse(text, recent_posts)
@@ -179,7 +180,7 @@ async def prepare_pidorenko_reply(
     ]
     retry_note = ""
     for attempt in range(1, MAX_GENERATION_ATTEMPTS + 1):
-        raw = await _generate_with_active_model(f"{prompt}{retry_note}", str(base.SPECIAL_CHAT_ID))
+        raw = await _generate_with_active_model(f"{prompt}{retry_note}", str(base.SPECIAL_CHAT_ID), feature="channel")
         verse = (raw or "").strip()
         text = f"{verse}\n\n{url}"
         reason = _validate_pidorenko_reply(verse, poem, recent_posts)

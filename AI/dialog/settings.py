@@ -36,6 +36,7 @@ NO_CONFIDENCE_PERCENTAGES_INSTRUCTION = (
 
 def update_chat_settings(chat_id: str) -> None:
     """Initialize dialogue settings for a new chat, preserving legacy defaults."""
+    from infrastructure.ai.routing import enabled
     if chat_id not in chat_settings:
         chat_settings[chat_id] = {
             "dialog_enabled": True,
@@ -43,7 +44,7 @@ def update_chat_settings(chat_id: str) -> None:
             "prompt": PROMPTS_DICT.get("врач", ""),
             "prompt_name": "летописец",
             "prompt_source": "daily",
-            "active_model": "gemini",
+            "active_model": "groq" if enabled() else "gemini",
         }
 
 

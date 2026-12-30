@@ -275,6 +275,17 @@ async def _espeak_utterances(lines: list[Line], directory: Path) -> list[bytes]:
     executable = shutil.which("espeak-ng") or shutil.which("espeak")
     if executable is None:
         return []
+    from infrastructure.ai.routing import enabled
+    if enabled():
+        from services.russian_speech import utterances
+        authors = {author: i % 2 for i, author in enumerate(dict.fromkeys(line.author_id for line in lines))}
+        try:
+            async with asyncio.timeout(60):
+                _, wavs = await utterances([(line.text, authors[line.author_id]) for line in lines])
+            return _write_soundtrack(wavs, directory)
+        except (SpeechSynthesisError, TimeoutError, ValueError, OSError, wave.Error) as exc:
+            _logger.warning("Russian dialogue TTS unavailable (%s)", type(exc).__name__)
+            return None
     voices = dict(zip(dict.fromkeys(line.author_id for line in lines), _LOCAL_VOICES))
     wavs = []
     source = directory / "speech.txt"

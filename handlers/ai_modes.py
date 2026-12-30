@@ -23,6 +23,16 @@ from AI.dialog.model_commands import (
 router = Router(name="ai_modes")
 
 
+@router.message(lambda message: message.text and normalize_upupa_command(message.text) == "упупа статус ии")
+async def ai_status(message: types.Message):
+    import asyncio
+    from core.settings import ADMIN_ID
+    from infrastructure.ai import budget, routing
+    if message.from_user and message.from_user.id == ADMIN_ID and not message.sender_chat:
+        await message.reply(await asyncio.to_thread(budget.report) if routing.enabled()
+                            else "Маршрутизация AI отключена", parse_mode=None)
+
+
 @router.message(lambda message: message.text and normalize_upupa_command(message.text) == "упупа гигачат")
 async def switch_to_gigachat(message: types.Message):
     await handle_switch_to_gigachat(message)

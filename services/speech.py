@@ -284,6 +284,11 @@ async def synthesize_speech(
     if not (text or "").strip():
         raise SpeechSynthesisError("Cannot synthesize empty text")
 
+    from infrastructure.ai.routing import enabled
+    if enabled() and _contains_cyrillic(text):
+        from services.russian_speech import synthesize
+        return await synthesize([(text, 0)])
+
     errors: list[str] = []
     gemini_voice = random.choice(AVAILABLE_GEMINI_VOICES)
     groq_voice = random.choice(GROQ_TTS_VOICES)

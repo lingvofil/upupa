@@ -89,6 +89,11 @@ async def generate_simple_response(
         logging.info("generate_simple_response: промпт = %s...", prompt[:200])
 
         def sync_model_call():
+            from infrastructure.ai import routing
+            if routing.enabled():
+                return routing.generate(prompt, feature="chat" if force_gemini else "short",
+                                        preferred="groq" if force_gemini else active_model,
+                                        chat_id=chat_id)
             if active_model == "gigachat":
                 response = gigachat_model.generate_content(prompt, chat_id=int(chat_id))
                 return response.text
@@ -378,6 +383,11 @@ async def generate_response(
             }
 
         def sync_model_call(prompt_text: str):
+            from infrastructure.ai import routing
+            if routing.enabled():
+                return routing.generate(prompt_text, feature="chat",
+                                        preferred="groq" if force_gemini else active_model,
+                                        chat_id=chat_id, **generation_kwargs)
             if active_model == "gigachat":
                 response = gigachat_model.generate_content(
                     prompt_text,
@@ -497,7 +507,6 @@ async def generate_response(
     except Exception as exc:
         logging.error("Model API Error: %s", exc)
         error_message = get_error_reply_text()
-        update_conversation_history(chat_id, bot_name, error_message, role="assistant")
         return error_message
 
 

@@ -237,7 +237,7 @@ async def _try_generate_external_comment(
             image_description=image_description,
             source_history=source_history,
         )
-        raw_comment = await _generate_with_active_model(prompt, str(base.SPECIAL_CHAT_ID))
+        raw_comment = await _generate_with_active_model(prompt, str(base.SPECIAL_CHAT_ID), feature="channel")
         comment = (raw_comment or "").strip()
         reason = base._validate_external_comment(comment, allow_batya_mention=allow_batya_reference)
         final_text = f"{selected_post['url']}\n\n{comment}"
@@ -287,6 +287,7 @@ async def _try_generate_image_post(
         raw = await _generate_with_active_model(
             _build_image_prompt(mood, retry_note),
             str(base.SPECIAL_CHAT_ID),
+            feature="channel",
         )
         plan = base._parse_image_plan(raw or "")
         if plan is None:
@@ -383,7 +384,7 @@ async def generate_channel_post(
             mood,
             retry_note,
         )
-        text = await _generate_with_active_model(prompt, str(base.SPECIAL_CHAT_ID))
+        text = await _generate_with_active_model(prompt, str(base.SPECIAL_CHAT_ID), feature="channel")
         reason = base._validate_post(text or "", recent_posts)
         if not reason:
             reason = base._validate_length_mode(text or "", length_mode)

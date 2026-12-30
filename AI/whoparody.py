@@ -85,6 +85,11 @@ async def generate_with_active_model(prompt: str, chat_id: int) -> str:
         "HARM_CATEGORY_DANGEROUS_CONTENT": "BLOCK_NONE",
     }
 
+    from infrastructure.ai import routing
+    if routing.enabled():
+        return await asyncio.to_thread(routing.generate, prompt, feature="profile",
+                                       preferred=active_model, chat_id=chat_id)
+
     def sync_generate(model_name: str) -> str:
         if model_name == "gigachat":
             response = gigachat_model.generate_content(prompt, chat_id=chat_id)

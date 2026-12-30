@@ -257,7 +257,7 @@ def _augment_people(candidate: ChronicleCandidate, context: list[dict]) -> None:
 
 async def _reschedule_after_ai_error(candidate: ChronicleCandidate) -> None:
     now = datetime.now(timezone.utc)
-    await asyncio.to_thread(_stores()[0].upsert_candidate, chat_id=candidate.chat_id, candidate_key=candidate.candidate_key, timestamp=now, due_at=now + timedelta(minutes=5), score_floor=candidate.score, anchor_message_id=candidate.anchor_message_id, source=candidate.source)
+    await asyncio.to_thread(_stores()[0].record_ai_failure, candidate.id, now)
 
 
 async def finalize_candidate(candidate: ChronicleCandidate) -> str | None:
@@ -423,11 +423,15 @@ async def user_reaction_profile(chat_id: int, user_id: int) -> dict:
 
 async def chronicle_loop() -> None:
     while True:
+        from infrastructure.ai import routing, budget
         try:
             if config.CHRONICLE_ENABLED:
                 candidate_store, _event_store, backfill_store = _stores()
                 cutoff = datetime.now(timezone.utc) - timedelta(hours=config.CANDIDATE_TTL_HOURS)
                 await asyncio.to_thread(candidate_store.expire, cutoff)
+                if routing.enabled() and not await asyncio.to_thread(budget.chronicle_available):
+                    await asyncio.sleep(60)
+                    continue
                 due = await asyncio.to_thread(candidate_store.due_candidates, datetime.now(timezone.utc), 3)
                 for candidate in due:
                     await finalize_candidate(candidate)

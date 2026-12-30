@@ -75,7 +75,8 @@ def _capture_generation(monkeypatch, *, posts, reply="Читатели опят�
 
     captured = {}
 
-    async def fake_generate(prompt, _chat_id):
+    async def fake_generate(prompt, _chat_id, *, feature):
+        assert feature == "channel"
         captured["prompt"] = prompt
         return reply
 

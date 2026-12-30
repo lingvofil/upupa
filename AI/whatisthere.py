@@ -183,6 +183,10 @@ async def _generate_text_with_active_model(
     chat_id: int | str,
 ) -> str:
     """Вызывает синхронные provider wrappers в worker thread с Gemini fallback."""
+    from infrastructure.ai import routing
+    if routing.enabled():
+        return await asyncio.to_thread(routing.generate, prompt, feature="short",
+                                       preferred=active_model, chat_id=chat_id)
     try:
         if active_model == "groq":
             logging.info("Использую Groq для текстового анализа 'чотам'")
@@ -233,6 +237,11 @@ async def analyze_media_bytes(
         else:
             base_prompt = random.choice(PROMPTS_MEDIA)
             content_prompt = f"{base_prompt}, не более 80 слов"
+
+        from infrastructure.ai import routing
+        if routing.enabled():
+            from infrastructure.ai.media_routes import analyze
+            return await asyncio.to_thread(analyze, media_data, mime_type, content_prompt)
 
         active_model = get_active_model(str(chat_id)) if chat_id else "gemini"
         logging.info(f"analyze_media_bytes: используется модель {active_model} для {mime_type}")
@@ -647,6 +656,10 @@ async def process_robotics_description(message: types.Message) -> tuple[bool, st
             if user_add_prompt
             else system_prompt
         )
+        from infrastructure.ai import routing
+        if routing.enabled():
+            from infrastructure.ai.media_routes import analyze
+            return True, await asyncio.to_thread(analyze, media_data, mime_type, full_prompt)
         response = await asyncio.to_thread(
             robotics_model.generate_content,
             [full_prompt, {"mime_type": mime_type, "data": media_data}],
@@ -694,7 +707,7 @@ def get_processing_message(message: types.Message) -> str:
 
     active_model = get_active_model(str(message.chat.id))
     model_names = {
-        "groq": "Groq Maverick",
+        "groq": "Groq Qwen",
         "gigachat": "GigaChat",
         "gemini": "Gemini",
     }
@@ -703,6 +716,9 @@ def get_processing_message(message: types.Message) -> str:
     if url:
         return "Лезю по ссылке..."
     if target_message.audio or target_message.voice:
+        from infrastructure.ai.routing import enabled
+        if enabled():
+            return "Слушою через Whisper..."
         return (
             f"Слушою через {model_name}..."
             if active_model in ["groq", "gigachat"]

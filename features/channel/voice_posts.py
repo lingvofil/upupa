@@ -103,6 +103,7 @@ async def prepare_voice_post(
         raw = await _generate_with_active_model(
             _build_prompt(published_posts, mood, retry_note),
             str(base.SPECIAL_CHAT_ID),
+            feature="channel",
         )
         spoken_text = (raw or "").strip().strip('"«»')
         reason = _validate_voice_text(spoken_text, recent_posts)

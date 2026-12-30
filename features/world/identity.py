@@ -178,7 +178,7 @@ async def _collect_messages(
 async def _generate_identity(prompt: str, chat_id: str) -> str:
     from AI.summarize import _generate_with_active_model
 
-    return await _generate_with_active_model(prompt, chat_id, is_summarization=True)
+    return await _generate_with_active_model(prompt, chat_id, is_summarization=True, feature="world")
 
 
 def _parse_model_json(text: str) -> dict[str, object] | None:

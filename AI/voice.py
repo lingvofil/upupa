@@ -48,6 +48,9 @@ async def generate_text_response_for_voice(chat_id: str, user_query: str) -> str
         logging.info("Voice text generation: используется модель %s", active_model)
 
         def sync_model_call():
+            from infrastructure.ai import routing
+            if routing.enabled():
+                return routing.generate(full_prompt, feature="voice", chat_id=chat_id)
             if active_model == "gigachat":
                 response = gigachat_model.generate_content(full_prompt, chat_id=int(chat_id))
                 return response.text
@@ -65,6 +68,9 @@ async def generate_text_response_for_voice(chat_id: str, user_query: str) -> str
         return text_response
     except Exception as exc:
         logging.error("Voice Text Gen Error (%s): %s", active_model, exc)
+        from infrastructure.ai.routing import enabled
+        if enabled():
+            return "Кхе-кхе... Что-то горло першит, не могу говорить."
         try:
             logging.info("Fallback to main Gemini model for voice text...")
 
@@ -105,7 +111,7 @@ async def handle_voice_command(message: types.Message, bot: Bot):
             clean_audio = await synthesize_speech(
                 text_response,
                 provider_order=provider_order,
-                allow_groq_for_cyrillic=active_model == "groq",
+                allow_groq_for_cyrillic=False,
             )
         except SpeechSynthesisError:
             logging.exception("Voice clean TTS failed")

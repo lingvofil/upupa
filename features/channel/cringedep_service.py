@@ -145,6 +145,7 @@ async def _is_grounded_pun(
             pun_caption=pun_caption,
         ),
         str(base.SPECIAL_CHAT_ID),
+        feature="channel",
     )
     verdict = str(raw or "").strip().casefold().replace("ё", "е")
     return verdict.startswith("да")
@@ -182,6 +183,7 @@ async def _prepare_cringedep_pun(
         raw = await _generate_with_active_model(
             _build_pun_prompt(source_material, mood, retry_note),
             str(base.SPECIAL_CHAT_ID),
+            feature="channel",
         )
         plan = base._parse_image_plan(raw or "")
         if plan is None:

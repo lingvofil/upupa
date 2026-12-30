@@ -262,6 +262,11 @@ class UpupaApplication:
             lambda: guru_salon_timeout_loop(self.bot),
             name="guru-salon-timeouts",
         )
+        from infrastructure.ai import routing
+        if routing.enabled():
+            self.supervisor.start_resilient(
+                _background_ai_factory(routing.health_loop), name="gemini-status",
+            )
         watchdog_interval = watchdog_interval_seconds()
         if watchdog_interval is not None:
             self.supervisor.start_resilient(

@@ -231,7 +231,7 @@ async def decide(posts: list[dict], mood: dict, state: dict) -> dict | None:
         f"Итоги голосований: {json.dumps(_brief_history(recent_polls), ensure_ascii=False)}"
     )
     for _ in range(2):
-        raw = await _generate_with_active_model(prompt, str(base.SPECIAL_CHAT_ID))
+        raw = await _generate_with_active_model(prompt, str(base.SPECIAL_CHAT_ID), feature="channel")
         plan = _parse(raw or "")
         reason = _validate(plan, state, posts) if plan is not None else "неверный JSON"
         if not reason and plan["action"] == "poll" and not poll_available:

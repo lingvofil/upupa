@@ -679,7 +679,7 @@ async def _try_generate_external_comment(
             retry_note,
             image_description=image_description,
         )
-        raw_comment = await _generate_with_active_model(prompt, str(SPECIAL_CHAT_ID))
+        raw_comment = await _generate_with_active_model(prompt, str(SPECIAL_CHAT_ID), feature="channel")
         comment = (raw_comment or "").strip()
         reason = _validate_external_comment(comment, allow_batya_mention=allow_batya_reference)
         final_text = f"{selected_post['url']}\n\n{comment}"
@@ -731,7 +731,7 @@ async def _try_generate_image_post(published_posts: list[dict]) -> tuple[bytes, 
     caption = ""
 
     for attempt in range(1, MAX_GENERATION_ATTEMPTS + 1):
-        raw = await _generate_with_active_model(_build_image_prompt(retry_note), str(SPECIAL_CHAT_ID))
+        raw = await _generate_with_active_model(_build_image_prompt(retry_note), str(SPECIAL_CHAT_ID), feature="channel")
         plan = _parse_image_plan(raw or "")
         if plan is None:
             reason = "нужны ровно две строки КАРТИНКА/ПОДПИСЬ"
@@ -793,7 +793,7 @@ async def generate_channel_post() -> tuple[str, dict]:
             allow_batya_mention,
             retry_note,
         )
-        text = await _generate_with_active_model(prompt, str(SPECIAL_CHAT_ID))
+        text = await _generate_with_active_model(prompt, str(SPECIAL_CHAT_ID), feature="channel")
         reason = _validate_post(text or "", recent_posts)
         if not reason:
             reason = _validate_length_mode(text or "", length_mode)

@@ -225,8 +225,16 @@ async def _generate_with_active_model(
     safety_settings=None,
     is_summarization=False,
     force_model: str | None = None,
+    feature: str | None = None,
 ):
     """Генерирует текст с использованием активной модели чата"""
+    from infrastructure.ai import routing
+    if routing.enabled():
+        task = feature or ("summary" if is_summarization else "short")
+        return await asyncio.to_thread(
+            routing.generate, prompt, feature=task, preferred=force_model,
+            chat_id=chat_id, max_tokens=512 if task=="chronicle" else 2048,
+        )
     active_model = force_model or _get_active_model(chat_id)
 
     if active_model == "history":
@@ -245,12 +253,7 @@ async def _generate_with_active_model(
                 elif active_model == "groq":
                     if is_summarization:
                         logging.info(f"Используется модель суммаризации: {groq_ai.summarization_model}")
-                        original_model = groq_ai.text_model
-                        groq_ai.text_model = groq_ai.summarization_model
-                        try:
-                            result = groq_ai.generate_text(prompt, max_tokens=2048)
-                        finally:
-                            groq_ai.text_model = original_model
+                        result = groq_ai.generate_text(prompt, max_tokens=2048, model_name=groq_ai.summarization_model)
                     else:
                         result = groq_ai.generate_text(prompt, max_tokens=2048)
                     return result or "Groq вернул пустой ответ"
