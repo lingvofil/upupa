@@ -110,31 +110,37 @@ def _ocr(data):
     return response.json()["ParsedResults"][0]["ParsedText"]
 
 
+def transcribe(data, mime="audio/ogg", *, feature="audio"):
+    """Return only the transcript, without sending it to a dialogue model."""
+    try:
+        transcript = budget.call(
+            "whisper",
+            feature,
+            lambda: clients.groq_ai.transcribe_audio(
+                data, "audio.mp3" if mime == "audio/mpeg" else "audio.ogg"
+            ),
+            calls=100,
+        )
+    except Exception:
+        transcript = budget.call(
+            "cf/whisper",
+            feature,
+            lambda: run_ai_media_call_sync(
+                "cloudflare.whisper",
+                lambda: routing.cloud("@cf/openai/whisper", data, binary=True)[
+                    "text"
+                ],
+            ),
+            reserve=100,
+            cap=9000,
+        )
+    return transcript.strip()
+
+
 def analyze(data, mime, prompt):
     mime = mime.lower().split(";")[0]
     if mime.startswith("audio/"):
-        try:
-            transcript = budget.call(
-                "whisper",
-                "audio",
-                lambda: clients.groq_ai.transcribe_audio(
-                    data, "audio.mp3" if mime == "audio/mpeg" else "audio.ogg"
-                ),
-                calls=100,
-            )
-        except Exception:
-            transcript = budget.call(
-                "cf/whisper",
-                "audio",
-                lambda: run_ai_media_call_sync(
-                    "cloudflare.whisper",
-                    lambda: routing.cloud("@cf/openai/whisper", data, binary=True)[
-                        "text"
-                    ],
-                ),
-                reserve=100,
-                cap=9000,
-            )
+        transcript = transcribe(data, mime)
         return routing.generate(
             f"{prompt}\nТекст аудио:\n{transcript}", feature="voice"
         )

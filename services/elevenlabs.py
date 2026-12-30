@@ -69,6 +69,10 @@ class ElevenLabsAuthorizationError(ElevenLabsError):
     """The authenticated account/key is not allowed to perform an operation."""
 
 
+class ElevenLabsRegionError(ElevenLabsAuthorizationError):
+    """The provider redirected the request to its region restriction page."""
+
+
 class ElevenLabsQuotaError(ElevenLabsError):
     """The account hit a quota/rate limit."""
 
@@ -113,6 +117,7 @@ class ElevenLabsClient:
         self.timeout_seconds = float(timeout_seconds)
         self._http_client = http_client
         self.voice_cache_ttl_seconds = float(voice_cache_ttl_seconds)
+        self._region_blocked_until = 0.0
         self._voices_cache: list[ElevenLabsVoice] | None = None
         self._voices_cache_at = 0.0
         self._last_random_voice_id: str | None = None
@@ -146,6 +151,8 @@ class ElevenLabsClient:
         return provider_code, provider_status, request_id
 
     async def _request(self, method: str, path: str, **kwargs) -> httpx.Response:
+        if time.monotonic() < self._region_blocked_until:
+            raise ElevenLabsRegionError("ElevenLabs unavailable in server region")
         started = time.monotonic()
         url = f"{ELEVENLABS_BASE_URL}{path}"
         headers = dict(kwargs.pop("headers", {}) or {})
@@ -160,6 +167,7 @@ class ElevenLabsClient:
                     url,
                     headers=headers,
                     timeout=self.timeout_seconds,
+                    follow_redirects=False,
                     **kwargs,
                 )
             except httpx.TimeoutException as exc:
@@ -191,6 +199,16 @@ class ElevenLabsClient:
                 duration_ms,
                 len(response.content or b""),
             )
+
+            if response.is_redirect:
+                if response.headers.get("location", "").split("?", 1)[0].rstrip("/") == "https://geo-restriction.elevenlabs.io":
+                    self._region_blocked_until = time.monotonic() + 30 * 60
+                    raise ElevenLabsRegionError(
+                        "ElevenLabs unavailable in server region", status_code=response.status_code
+                    )
+                raise ElevenLabsInvalidResponseError(
+                    "Unexpected ElevenLabs redirect", status_code=response.status_code
+                )
 
             provider_code = None
             provider_status = None
@@ -237,7 +255,7 @@ class ElevenLabsClient:
                     f"ElevenLabs temporary HTTP {response.status_code}",
                     **error_kwargs,
                 )
-            if response.status_code >= 400:
+            if not response.is_success:
                 raise ElevenLabsError(
                     f"ElevenLabs HTTP {response.status_code}",
                     **error_kwargs,
@@ -354,15 +372,23 @@ class ElevenLabsClient:
             files={"audio": ("voice.ogg", audio_bytes, "audio/ogg")},
         )
         result = response.content
-        if not result:
-            raise ElevenLabsInvalidResponseError(
-                "ElevenLabs voice changer returned empty audio"
-            )
-        content_type = (response.headers.get("content-type") or "").lower()
-        if "json" in content_type:
-            raise ElevenLabsInvalidResponseError(
-                "ElevenLabs voice changer returned JSON instead of audio"
-            )
+        content_type = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if response.status_code != 200 or content_type not in {"audio/mpeg", "audio/mp3", "application/octet-stream"}:
+            raise ElevenLabsInvalidResponseError("Expected an MP3 response from ElevenLabs")
+        # Require two complete MPEG-1 Layer III frames at the requested 128 kbps / 44.1 kHz.
+        offset = 0
+        if result.startswith(b"ID3") and len(result) >= 10:
+            for byte in result[6:10]:
+                offset = (offset << 7) | (byte & 127)
+            offset += 10
+        for _ in range(2):
+            header = result[offset:offset+4]
+            if (len(header) < 4 or header[0] != 255 or header[1] & 254 != 250
+                    or header[2] & 252 != 144):
+                raise ElevenLabsInvalidResponseError("Invalid ElevenLabs MP3 frame")
+            offset += 417 + ((header[2] >> 1) & 1)
+            if offset > len(result):
+                raise ElevenLabsInvalidResponseError("Truncated ElevenLabs MP3")
         return result
 
     async def text_to_speech(self, voice_id: str, text: str) -> bytes:
@@ -521,6 +547,7 @@ __all__ = [
     "ElevenLabsInvalidResponseError",
     "ElevenLabsNoVoicesError",
     "ElevenLabsQuotaError",
+    "ElevenLabsRegionError",
     "ElevenLabsTemporaryError",
     "ElevenLabsTimeoutError",
     "ElevenLabsVoice",

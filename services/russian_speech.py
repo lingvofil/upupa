@@ -61,9 +61,9 @@ def piper(text, index):
         return path.read_bytes()
 
 
-async def utterances(turns):
+async def utterances(turns, *, local_only=False):
     providers = [("piper", piper)]
-    if os.getenv("AZURE_SPEECH_REGION") and os.getenv("AZURE_SPEECH_KEY"):
+    if not local_only and os.getenv("AZURE_SPEECH_REGION") and os.getenv("AZURE_SPEECH_KEY"):
         providers.insert(0, ("azure", azure))
     for provider, fn in providers:
         try:
@@ -89,13 +89,13 @@ async def utterances(turns):
     raise speech.SpeechSynthesisError("Russian voices unavailable")
 
 
-async def synthesize(turns):
+async def synthesize(turns, *, local_only=False):
     chunks = [
         (chunk, voice)
         for text, voice in turns
         for chunk in speech.split_text_for_tts(text, 1800)
     ]
-    provider, wavs = await utterances(chunks)
+    provider, wavs = await utterances(chunks, local_only=local_only)
     mp3 = await asyncio.to_thread(speech._merge_wav_chunks_to_mp3, wavs)
     return speech.SpeechAudio(
         data=mp3, format="mp3", provider=provider, chunks=len(wavs)

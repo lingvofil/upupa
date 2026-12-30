@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 import logging
+import secrets
 from pathlib import Path
 import re
 import tempfile
@@ -25,6 +26,7 @@ from services.elevenlabs import (
     ElevenLabsInvalidResponseError,
     ElevenLabsNoVoicesError,
     ElevenLabsQuotaError,
+    ElevenLabsRegionError,
     ElevenLabsTemporaryError,
     ElevenLabsTimeoutError,
     get_elevenlabs_client,
@@ -152,12 +154,14 @@ def _user_error_message(exc: BaseException) -> str:
         return "Сейчас нет доступных голосов для переозвучки."
     if isinstance(exc, ElevenLabsAuthenticationError):
         return "Переозвучка сейчас недоступна."
+    if isinstance(exc, ElevenLabsRegionError):
+        return "ElevenLabs заблокировал переозвучку для региона сервера."
     if isinstance(exc, ElevenLabsAuthorizationError):
         return "ElevenLabs запретил эту операцию для текущего ключа/аккаунта."
     if isinstance(exc, (ElevenLabsTimeoutError, ElevenLabsTemporaryError)):
         return "ElevenLabs сейчас не отвечает. Попробуй позже."
     if isinstance(exc, ElevenLabsInvalidResponseError):
-        return "ElevenLabs вернул некорректный ответ. Попробуй позже."
+        return "Не удалось получить аудио для переозвучки. Попробуй позже."
     if isinstance(exc, ElevenLabsConfigurationError):
         return "Переозвучка сейчас недоступна."
     return "Не удалось переозвучить сообщение."
@@ -180,6 +184,20 @@ async def _claim_update(chat_id: int, message_id: int) -> bool:
 async def _release_update(chat_id: int, message_id: int) -> None:
     async with _inflight_lock:
         _inflight_updates.discard((chat_id, message_id))
+
+
+async def _whisper_piper(audio_bytes: bytes, configured_voice_id: str) -> bytes:
+    from infrastructure.ai.media_routes import transcribe
+    from services.russian_speech import synthesize
+
+    transcript = await asyncio.to_thread(transcribe, audio_bytes, feature="revoice")
+    if not transcript or not any(char.isalnum() for char in transcript):
+        raise ElevenLabsInvalidResponseError("Empty speech transcript")
+    # Keep one local speaker per fixed selection across restarts. Never overwrite chat settings.
+    speaker = (secrets.randbelow(2) if configured_voice_id == REVOICE_RANDOM_VOICE_ID
+               else sum(configured_voice_id.encode()) % 2)
+    audio = await synthesize([(transcript, speaker)], local_only=True)
+    return audio.data
 
 
 async def handle_revoice_command(
@@ -285,27 +303,32 @@ async def handle_revoice_command(
 
             resolved_client = client or get_elevenlabs_client(ELEVENLABS_API_KEY)
 
-            if configured_voice_id == REVOICE_RANDOM_VOICE_ID:
-                selected_voice = await resolved_client.choose_random_voice()
-                voice_id = selected_voice.voice_id
-                logger.info(
-                    "[revoice] random voice selected chat_id=%s user_id=%s voice_id=%s voice_name=%s",
-                    chat_id,
-                    user_id,
-                    voice_id,
-                    selected_voice.name,
-                )
-            else:
-                voice_id = configured_voice_id
-                logger.info(
-                    "[revoice] configured voice selected chat_id=%s user_id=%s voice_id=%s voice_name=%s",
-                    chat_id,
-                    user_id,
-                    voice_id,
-                    configured_voice_name or None,
-                )
+            try:
+                if configured_voice_id == REVOICE_RANDOM_VOICE_ID:
+                    selected_voice = await resolved_client.choose_random_voice()
+                    voice_id = selected_voice.voice_id
+                    logger.info(
+                        "[revoice] random voice selected chat_id=%s user_id=%s voice_id=%s voice_name=%s",
+                        chat_id,
+                        user_id,
+                        voice_id,
+                        selected_voice.name,
+                    )
+                else:
+                    voice_id = configured_voice_id
+                    logger.info(
+                        "[revoice] configured voice selected chat_id=%s user_id=%s voice_id=%s voice_name=%s",
+                        chat_id,
+                        user_id,
+                        voice_id,
+                        configured_voice_name or None,
+                    )
 
-            result = await resolved_client.voice_change(voice_id, audio_bytes)
+                result = await resolved_client.voice_change(voice_id, audio_bytes)
+            except ElevenLabsRegionError:
+                logger.info("[revoice] regional restriction, using Whisper and Piper")
+                result = await _whisper_piper(audio_bytes, configured_voice_id)
+                voice_id = "piper"
             logger.info(
                 "[revoice] result ready chat_id=%s user_id=%s mode=%s voice_id=%s bytes=%s",
                 chat_id,
