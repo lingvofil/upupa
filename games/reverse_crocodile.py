@@ -150,7 +150,7 @@ async def _build_visual_clue(word: str, chat_id: str) -> str | None:
     for attempt in range(2):
         retry = "\nПредыдущая версия выдала секрет. Перефразируй через другие предметы и действия." if attempt else ""
         try:
-            clue = await _generate_with_active_model(task + retry, str(chat_id))
+            clue = await _generate_with_active_model(task + retry, str(chat_id), feature="game")
         except Exception as exc:
             logging.warning("[rcroc] visual clue generation failed word=%s: %s", word, exc)
             continue

@@ -202,7 +202,7 @@ async def prepare_poll(published_posts: list[dict], mood: dict, *, rng=random) -
         private = private_context(published_posts)
         if private:
             prompt += "\n\n" + private
-        raw = await _generate_with_active_model(prompt, str(SPECIAL_CHAT_ID))
+        raw = await _generate_with_active_model(prompt, str(SPECIAL_CHAT_ID), feature="channel")
         parsed = _parse_poll_plan(raw or "")
         if parsed is None:
             reason = "нужны строки ВОПРОС и 2–4 строки ВАРИАНТ"
@@ -328,7 +328,7 @@ async def _generate_reflection(record: dict) -> str | None:
             else ""
         )
         prompt = f"{CHANNEL_PERSONA}\n\n{REFLECTION_PROMPT}\n\nРЕЗУЛЬТАТЫ:\n{_results_for_prompt(record)}{retry}"
-        raw = await _generate_with_active_model(prompt, str(SPECIAL_CHAT_ID))
+        raw = await _generate_with_active_model(prompt, str(SPECIAL_CHAT_ID), feature="channel")
         text = (raw or "").strip()
         reason = _validate_reflection(text)
         if not reason:

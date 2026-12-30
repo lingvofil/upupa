@@ -72,7 +72,7 @@ async def _send_ai_topic(bot, chat_id: int, silence_hours: int) -> bool:
         f"Старая переписка:\n{old_dialog}\n\nСообщение:"
     )
     try:
-        text = await _generate_with_active_model(prompt, str(chat_id))
+        text = await _generate_with_active_model(prompt, str(chat_id), feature="proactive")
         if not text or not text.strip():
             return False
         await bot.send_message(chat_id, text.strip())

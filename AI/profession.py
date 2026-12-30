@@ -87,6 +87,9 @@ async def get_random_okved_and_commentary(message):
 
         # Генерируем через активную модель
         def sync_generate():
+            from infrastructure.ai import routing
+            if routing.enabled():
+                return routing.generate(prompt, feature="profile", max_tokens=1024, chat_id=chat_id)
             if active_model == "gigachat":
                 response = gigachat_model.generate_content(prompt, chat_id=int(chat_id))
                 return response.text.strip()

@@ -50,6 +50,13 @@ async def generate_with_model(prompt: str, chat_id: int, temperature: float = 0.
     Универсальная генерация текста с автоматическим выбором модели.
     Используется во всех AI-реакциях.
     """
+    from infrastructure.ai import routing
+    if routing.enabled():
+        try:
+            return await asyncio.to_thread(routing.generate, prompt, feature="proactive",
+                                           temperature=temperature, max_tokens=max_tokens)
+        except RuntimeError:
+            return ""
     model_instance, model_name = await get_active_model_for_chat(chat_id)
     
     def sync_generate():

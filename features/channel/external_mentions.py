@@ -344,6 +344,7 @@ async def prepare_reply(
                 source_history=source_history,
             ),
             str(base.SPECIAL_CHAT_ID),
+            feature="channel",
         )
         reply = (raw or "").strip()
         reason = _validate_reply(reply, recent_posts)

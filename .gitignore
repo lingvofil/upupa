@@ -63,6 +63,7 @@ games/crocodile_scores*.json
 lab_experiments.json
 lab_events.jsonl
 guru_wallets.json
+ai_budget.sqlite3*
 guru_visits.db*
 sms_routes.db*
 sasulka_ranking.db*

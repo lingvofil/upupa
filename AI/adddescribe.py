@@ -143,8 +143,12 @@ async def generate_image_description(image_data: bytes, chat_id: int) -> tuple[b
         active_model = get_active_model(str(chat_id))
         logging.info(f"generate_image_description: используется модель {active_model}")
         
+        from infrastructure.ai import routing
+        if routing.enabled():
+            from infrastructure.ai.media_routes import analyze
+            return True, await asyncio.to_thread(analyze, image_data, "image/jpeg", PROMPT_DESCRIBE)
         if active_model == "groq":
-            logging.info("Используем Groq Maverick для описания изображения")
+            logging.info("Используем Groq Qwen для описания изображения")
             description = await asyncio.to_thread(
                 lambda: groq_ai.analyze_image(image_data, PROMPT_DESCRIBE)
             )
@@ -215,8 +219,12 @@ async def process_image(image_bytes: bytes, chat_id: int) -> str:
         active_model = get_active_model(str(chat_id))
         logging.info(f"process_image: используется модель {active_model}")
         
+        from infrastructure.ai import routing
+        if routing.enabled():
+            from infrastructure.ai.media_routes import analyze
+            return await asyncio.to_thread(analyze, image_bytes, "image/jpeg", SPECIAL_PROMPT)
         if active_model == "groq":
-            logging.info("Используем Groq Maverick для генерации текста")
+            logging.info("Используем Groq Qwen для генерации текста")
             generated_text = await asyncio.to_thread(
                 lambda: groq_ai.analyze_image(image_bytes, SPECIAL_PROMPT)
             )

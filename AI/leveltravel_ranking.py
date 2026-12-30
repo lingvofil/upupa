@@ -180,7 +180,11 @@ async def analyze_tours_with_ai(
 
     try:
         if groq_ai:
-            response = await asyncio.to_thread(groq_ai.generate_text, prompt)
+            from infrastructure.ai import routing
+            if routing.enabled():
+                response = await asyncio.to_thread(routing.generate, prompt, feature="short")
+            else:
+                response = await asyncio.to_thread(groq_ai.generate_text, prompt)
 
             json_match = re.search(r"\[.*\]", response, re.DOTALL)
             if json_match:

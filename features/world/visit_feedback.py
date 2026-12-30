@@ -225,7 +225,7 @@ async def _generate_feedback_summary(
         task,
         task_name="отзывы о государственной екскурсии Мира Упупы",
     )
-    text = await _generate_with_active_model(prompt, str(guest_chat_id), is_summarization=True)
+    text = await _generate_with_active_model(prompt, str(guest_chat_id), is_summarization=True, feature="world")
     clean = " ".join((text or "").split()).strip()
     clean = clean.replace("Экскурс", "Екскурс").replace("экскурс", "екскурс")
     return clean[:MAX_SUMMARY_CHARS]

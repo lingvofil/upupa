@@ -117,7 +117,8 @@ def test_prepare_dream_post_retries_invalid_generation_and_marks_kind(monkeypatc
     answers = iter([INTERPRETED_DREAM, "**" + VALID_DREAM + "**"])
     prompts = []
 
-    async def fake_generate(prompt, chat_id):
+    async def fake_generate(prompt, chat_id, *, feature):
+        assert feature == "channel"
         prompts.append(prompt)
         return next(answers)
 
@@ -139,7 +140,8 @@ def test_prepare_dream_post_gives_up_after_bad_attempts(monkeypatch):
     import AI.summarize as summarize
     from features.channel import dreams
 
-    async def fake_generate(prompt, chat_id):
+    async def fake_generate(prompt, chat_id, *, feature):
+        assert feature == "channel"
         return "мне похуй"
 
     monkeypatch.setattr(summarize, "_generate_with_active_model", fake_generate)

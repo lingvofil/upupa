@@ -112,6 +112,8 @@ class SQLiteChronicleCandidateStore:
                 "SELECT * FROM chronicle_candidates WHERE chat_id=? AND candidate_key=?",
                 (int(chat_id), candidate_key),
             ).fetchone()
+            if row and row["status"] == "rejected" and row["reject_reason"] == "ai_error":
+                return int(row["id"])
             incoming_participants = list(participants)
             incoming_sources = {int(mid) for mid in source_message_ids if mid is not None}
             if row is None:
@@ -201,6 +203,26 @@ class SQLiteChronicleCandidateStore:
                 (ts(now), max(1, int(limit))),
             ).fetchall()
         return [self._candidate(row) for row in rows]
+
+    def record_ai_failure(self, candidate_id: int, now: datetime) -> None:
+        """Retry twice without updating the real last_activity_at or re-opening saved rows."""
+        from datetime import timedelta
+        with closing(self._connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT status FROM chronicle_candidates WHERE id=?", (candidate_id,)).fetchone()
+            if not row or row[0] != "observing":
+                return
+            conn.execute("""INSERT INTO chronicle_ai_attempts VALUES (?,1)
+                            ON CONFLICT(candidate_id) DO UPDATE SET failures=failures+1""", (candidate_id,))
+            failures = conn.execute("SELECT failures FROM chronicle_ai_attempts WHERE candidate_id=?",
+                                    (candidate_id,)).fetchone()[0]
+            if failures >= 3:
+                conn.execute("""UPDATE chronicle_candidates SET status='rejected',reject_reason='ai_error'
+                                WHERE id=?""", (candidate_id,))
+                self.metric("chronicle_candidates_rejected_total", conn=conn)
+            else:
+                due = now + timedelta(minutes=5 if failures == 1 else 30)
+                conn.execute("UPDATE chronicle_candidates SET due_at=? WHERE id=?", (ts(due),candidate_id))
 
     def mark_candidate(self, candidate_id: int, status: str, reason: str | None = None) -> None:
         with closing(self._connect()) as conn, conn:

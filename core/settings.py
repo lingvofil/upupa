@@ -235,17 +235,17 @@ GIGACHAT_MODEL_QUEUE_SPECIAL = [
 
 # --- GROQ MODELS ---
 # для чотам (картинки: считывание), скаламбурь, добавь, нарисуй, опиши
-GROQ_VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
+GROQ_VISION_MODEL = "qwen/qwen3.8-27b"
 
 # для диалогов, пирожки, порошки, днд, чотам (текст, картинки: обработка считывания), 
 # пародия, кто я, что за чат, кем стать, викторина
 GROQ_TEXT_MODEL = "openai/gpt-oss-120b"  # available for the current Groq key
 
 # для чотам (аудио)
-GROQ_AUDIO_MODEL = "whisper-large-v3"
+GROQ_AUDIO_MODEL = "whisper-large-v3-turbo"
 
 # для упупа скажи
 GROQ_TTS_MODEL = "canopylabs/orpheus-v1-english"
 
 # для чобыло
-GROQ_SUMMARIZATION_MODEL = "groq/compound-mini"
+GROQ_SUMMARIZATION_MODEL = "openai/gpt-oss-20b"

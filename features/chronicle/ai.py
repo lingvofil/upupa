@@ -147,7 +147,7 @@ allowed_participant_ids={allowed_ids}
 @ai_feature("летопись")
 async def classify_candidate(candidate: ChronicleCandidate, context: list[dict]) -> ChronicleDecision:
     try:
-        raw = await _generate_with_active_model(build_prompt(candidate, context), str(candidate.chat_id))
+        raw = await _generate_with_active_model(build_prompt(candidate, context), str(candidate.chat_id), feature="chronicle")
         data = _json_object(raw or "")
     except Exception as exc:
         logging.warning("[chronicle] AI classification failed candidate=%s chat=%s: %s", candidate.id, candidate.chat_id, exc)
@@ -228,7 +228,7 @@ def build_conflict_pairs_prompt(event: ChronicleEvent, context: list[dict]) -> s
 async def extract_conflict_pairs(event: ChronicleEvent, context: list[dict]) -> list[list[int]] | None:
     """Combatant pairs of an already saved conflict; None on AI failure."""
     try:
-        raw = await _generate_with_active_model(build_conflict_pairs_prompt(event, context), str(event.chat_id))
+        raw = await _generate_with_active_model(build_conflict_pairs_prompt(event, context), str(event.chat_id), feature="chronicle")
         data = _json_object(raw or "")
     except Exception as exc:
         logging.warning("[chronicle] conflict pairs failed event=%s chat=%s: %s", event.id, event.chat_id, exc)

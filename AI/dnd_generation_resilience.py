@@ -1040,6 +1040,49 @@ def _guarded_groq_text(prompt, *, max_tokens, temperature, timeout_seconds, lane
             reservation.finish()
 
 
+def _routed_dnd_sync(prompt, *, auxiliary=False):
+    """Keep per-turn reservations and cancellation checks at dispatch for each route."""
+    from infrastructure.ai import routing, budget, clients
+    guard = current_call_guard()
+    limit = DND_SERVICE_MAX_TOKENS if auxiliary else DND_GROQ_FALLBACK_MAX_TOKENS
+    feature = "auxiliary" if auxiliary else "game"
+    for name in routing.route(feature):
+        def invoke():
+            guard.remaining()
+            if name == routing.LARGE:
+                return _guarded_groq_text(prompt, max_tokens=limit, temperature=DND_GROQ_FALLBACK_TEMPERATURE,
+                                          timeout_seconds=DND_GROQ_HTTP_TIMEOUT_SECONDS, lane="interactive")
+            reservation = _call_admission(prompt, limit, optional=auxiliary)
+            try:
+                with ai_execution_lane("background" if auxiliary else "interactive"):
+                    fn = (lambda: routing.cloud_text(prompt, limit, .3)) if name == routing.CLOUD else (
+                        lambda: clients.openrouter_ai.unwrap().generate_text(prompt, max_tokens=limit))
+                    result = run_ai_provider_call(
+                        "cloudflare.generate_text" if name == routing.CLOUD else "openrouter_ai.generate_text", fn,
+                        timeout_seconds=guard.remaining(), provider_deadline=guard.deadline,
+                        provider_start_guard=lambda: _start_provider_call(
+                            guard, reservation, provider=name, model=routing.QWEN if name == routing.CLOUD else routing.GEMMA))
+                if reservation is not None:
+                    reservation.finish(_extract_token_usage(result)["total_tokens"])
+                return result
+            finally:
+                if reservation is not None:
+                    reservation.finish()
+        try:
+            if name == routing.CLOUD:
+                options = routing.cloud_budget(prompt, limit, feature)
+            elif name == routing.LARGE:
+                options = dict(pool="game", reserve=len(prompt)//2+limit, cap=200000, calls=100)
+            else:
+                options = dict(calls=50)
+            return budget.call(name,feature,invoke,**options), name
+        except DndAIBudgetExhausted:
+            raise
+        except Exception as exc:
+            logging.warning("DnD provider %s failed: %s", name, type(exc).__name__)
+    raise budget.Unavailable(feature)
+
+
 async def _run_groq_fallback(session, prompt: str) -> str:
     try:
         return await _bounded_worker(
@@ -1168,6 +1211,14 @@ async def _generate_auxiliary_text(
     if len(str(prompt)) > DND_SERVICE_INPUT_MAX_CHARS:
         logging.info("DnD auxiliary audit skipped: input exceeds intact service budget")
         return None
+    from infrastructure.ai.routing import enabled
+    if enabled():
+        try:
+            text, _ = await _bounded_worker(_routed_dnd_sync, prompt, auxiliary=True,
+                                            timeout_seconds=DND_AUX_GOVERNOR_TIMEOUT_SECONDS)
+            return text
+        except (RuntimeError, TimeoutError):
+            return None
     chat_id = getattr(session, "chat_id", None)
     if not _circuit_is_open(chat_id):
         try:
@@ -1268,7 +1319,15 @@ def configure_dnd_generation_resilience(dnd) -> None:
         if getattr(session, "active_model", None) not in {"gemini", "groq"} or not hasattr(session, "conversation"):
             return await original_generate(session, prompt)
 
-        if getattr(session, "_upupa_ephemeral_generation_depth", 0):
+        from infrastructure.ai.routing import enabled
+        if enabled():
+            auxiliary = bool(getattr(session, "_upupa_ephemeral_generation_depth", 0))
+            compact = _service_prompt(session, prompt) if auxiliary else _fallback_prompt(session, prompt)
+            result, provider = await _bounded_worker(
+                _routed_dnd_sync, compact, auxiliary=auxiliary,
+                timeout_seconds=DND_AUX_GOVERNOR_TIMEOUT_SECONDS if auxiliary else DND_GROQ_FALLBACK_TIMEOUT_SECONDS)
+            session._dnd_last_generation_provider = "groq" if provider.startswith("groq/") else provider
+        elif getattr(session, "_upupa_ephemeral_generation_depth", 0):
             result = await _generate_service_text(session, prompt)
         elif session.active_model == "groq":
             result = await _run_groq_fallback(session, prompt)

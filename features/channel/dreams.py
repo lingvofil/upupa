@@ -155,6 +155,7 @@ async def prepare_dream_post(
         raw = await _generate_with_active_model(
             _build_prompt(mood, published_posts, retry_note),
             str(base.SPECIAL_CHAT_ID),
+            feature="channel",
         )
         text = _clean(raw)
         reason = _validate_dream_post(text, recent_posts)

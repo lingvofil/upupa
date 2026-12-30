@@ -250,7 +250,7 @@ def _build_openrouter():
     return OpenAICompatibleWrapper(
         api_key=_require_credential(OPENROUTER_API_KEY, "OPENROUTER_API_KEY"),
         base_url="https://openrouter.ai/api/v1",
-        model_name="openrouter/elephant-alpha",
+        model_name="google/gemma-4-26b-a4b-it:free",
     )
 
 

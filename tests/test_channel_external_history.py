@@ -20,7 +20,8 @@ def test_external_comment_keeps_plain_text_and_raw_source_url(monkeypatch):
         assert limit == service.EXTERNAL_POSTS_LIMIT
         return [{"url": source_url, "text": "Медведев все-таки напоил chatgpt"}]
 
-    async def fake_generate_with_active_model(prompt: str, chat_id: str):
+    async def fake_generate_with_active_model(prompt: str, chat_id: str, *, feature):
+        assert feature == "channel"
         assert source_url not in prompt  # ссылка добавляется программой, не моделью
         return "Опять галлюцинации пошли."
 

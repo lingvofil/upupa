@@ -339,7 +339,7 @@ async def deliberate(bot, service: WorldService, case_id: int) -> WorldCourtCase
     try:
         verdict = (
             await _generate_with_active_model(
-                _verdict_prompt(plaintiff, defendant, case, evidence), str(plaintiff.chat_id)
+                _verdict_prompt(plaintiff, defendant, case, evidence), str(plaintiff.chat_id), feature="world"
             )
             or ""
         ).strip()

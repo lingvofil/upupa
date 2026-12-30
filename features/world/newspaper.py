@@ -54,7 +54,7 @@ async def build_newspaper_text(service: WorldService) -> str | None:
     try:
         # The model layer needs a numeric chat id for routing and usage stats;
         # one issue for the whole World is accounted to the bot owner.
-        text = await _generate_with_active_model(task, str(ADMIN_ID), is_summarization=True)
+        text = await _generate_with_active_model(task, str(ADMIN_ID), is_summarization=True, feature="world")
     except Exception:
         logging.exception("World newspaper generation failed")
         text = ""

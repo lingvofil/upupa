@@ -226,6 +226,9 @@ async def generate_birthday_greeting(user_name: str, user_messages: List[str], c
 
         # Генерируем через выбранную модель. Провайдеры синхронные: вне потока
         # они остановили бы event loop на всё время генерации.
+        from infrastructure.ai import routing
+        if routing.enabled():
+            return await asyncio.to_thread(routing.generate, prompt, feature="proactive")
         if active_model == "gigachat":
             response = await asyncio.to_thread(gigachat_model.generate_content, prompt, chat_id=chat_id)
             return response.text.strip()

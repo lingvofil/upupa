@@ -380,6 +380,10 @@ async def download_image(bot, file_id: str) -> bytes | None:
 
 async def generate_image_description(image_data: bytes) -> tuple[bool, str]:
     try:
+        from infrastructure.ai import routing
+        if routing.enabled():
+            from infrastructure.ai.media_routes import analyze
+            return True, await asyncio.to_thread(analyze, image_data, "image/jpeg", PROMPT_DESCRIBE)
         response = await asyncio.to_thread(
             model.generate_content,
             [
@@ -426,6 +430,10 @@ async def download_telegram_image(bot, photo):
 
 async def process_image(image_bytes: bytes) -> str:
     try:
+        from infrastructure.ai import routing
+        if routing.enabled():
+            from infrastructure.ai.media_routes import analyze
+            return await asyncio.to_thread(analyze, image_bytes, "image/jpeg", SPECIAL_PROMPT)
         response = await asyncio.to_thread(
             model.generate_content,
             [

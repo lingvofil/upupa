@@ -91,7 +91,7 @@ async def _build_subject_clue(secret: str, chat_id: str, mode: str) -> str | Non
     for attempt in range(2):
         extra = "\nПредыдущий вариант слишком явно выдал ответ. Придумай другой." if attempt else ""
         try:
-            result = await _generate_with_active_model(task + extra, str(chat_id))
+            result = await _generate_with_active_model(task + extra, str(chat_id), feature="game")
         except Exception as exc:
             logging.warning("[rcroc-mode] clue generation failed: %s", exc)
             continue
@@ -134,7 +134,7 @@ async def _build_pun_clue(candidate, chat_id: str) -> str | None:
     for attempt in range(2):
         retry = "\nПредыдущая сцена выдала ответ текстом. Опиши гибрид иначе и только визуально." if attempt else ""
         try:
-            result = await _generate_with_active_model(task + retry, str(chat_id))
+            result = await _generate_with_active_model(task + retry, str(chat_id), feature="game")
         except Exception as exc:
             logging.warning("[rcroc-mode] pun clue generation failed: %s", exc)
             continue

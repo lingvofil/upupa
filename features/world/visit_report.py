@@ -153,7 +153,7 @@ async def _generate_summary(
             task,
             task_name="итог государственного визита Мира Упупы",
         )
-        text = await _generate_with_active_model(prompt, str(chat_id), is_summarization=True)
+        text = await _generate_with_active_model(prompt, str(chat_id), is_summarization=True, feature="world")
         return " ".join((text or "").split()).strip()[:MAX_MODEL_REPORT_CHARS]
 
     chunks = _chunk_lines(showcases)

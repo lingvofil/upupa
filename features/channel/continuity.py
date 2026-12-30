@@ -156,7 +156,7 @@ async def prepare_continuity_post(
 
 Текущий пост:
 """
-    text = _sanitize(await _generate_with_active_model(prompt, str(base.SPECIAL_CHAT_ID)) or "")
+    text = _sanitize(await _generate_with_active_model(prompt, str(base.SPECIAL_CHAT_ID), feature="channel") or "")
     reason = base._validate_post(text, recent)
     if reason:
         return None

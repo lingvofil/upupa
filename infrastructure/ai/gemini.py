@@ -481,6 +481,10 @@ class ModelFallbackWrapper:
         require_text: bool = False,
         model_queue: Optional[List[str]] = None,
     ):
+        from infrastructure.ai import budget, routing
+        if routing.enabled():
+            with budget.transaction() as db:
+                budget.check(db, "gemini")
         selected_queue = model_queue if model_queue is not None else self._get_queue(chat_id)
         model_queue = [
             self._normalize_model_name(name)
@@ -552,6 +556,10 @@ class ModelFallbackWrapper:
                     return result
                 except Exception as error:
                     status_code, error_type = _extract_error_details(error)
+                    if "user location is not supported" in str(error).lower():
+                        if routing.enabled():
+                            budget.pause("gemini", error)
+                        raise
                     retryable = _is_retryable(error)
                     logging.warning(
                         "Gemini fail action=%s key_idx=%s model=%s attempt=1 "

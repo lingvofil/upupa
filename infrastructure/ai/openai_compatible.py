@@ -38,10 +38,12 @@ class OpenAICompatibleWrapper:
                 f"{self.base_url}/chat/completions",
                 headers=headers,
                 json=payload,
-                timeout=60,
+                timeout=(4, 25),
             )
             response.raise_for_status()
             data = response.json()
+            if data["choices"][0].get("finish_reason") == "length":
+                raise ValueError("truncated provider response")
             result = data["choices"][0]["message"]["content"]
             logging.info(
                 "OpenAICompatibleWrapper [%s]: получено %s символов",

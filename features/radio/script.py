@@ -210,7 +210,7 @@ async def _make_structured_summary(
     return await _generate_with_active_model(
         prompt,
         chat_id,
-        is_summarization=True,
+        is_summarization=True, feature="radio",
     )
 
 
@@ -323,7 +323,7 @@ async def generate_radio_script(
             task_prompt + retry_note,
             task_name="сценарий Радио Упупы",
         )
-        raw_script = await _generate_with_active_model(prompt, chat_id, is_summarization=True)
+        raw_script = await _generate_with_active_model(prompt, chat_id, is_summarization=True, feature="radio")
         script = sanitize_radio_script(raw_script, max_words=hard_max_words)
         if not script:
             last_word_count = 0

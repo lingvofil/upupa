@@ -13,18 +13,19 @@ from collections import OrderedDict, deque
 
 import numpy as np
 
+from infrastructure.ai import routing
 from infrastructure.ai.clients import gemini_client
 
 
 # text-only retrieval intentionally uses gemini-embedding-001: the current
 # Python SDK returns independent vectors for a list of strings with this model.
 # gemini-embedding-2 has different multi-content aggregation semantics.
-EMBEDDING_MODEL_NAME = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
+EMBEDDING_MODEL_NAME = routing.BGE if routing.enabled() else os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
 EMBEDDING_OUTPUT_DIMENSION = 768
 # Several participants (~225 candidates each) across chats must fit without
 # evicting each other: 2048 * 768 * float32 is roughly 6 MiB.
 DOCUMENT_EMBEDDING_CACHE_SIZE = 2048
-EMBEDDING_BATCH_SIZE = 64
+EMBEDDING_BATCH_SIZE = 16 if routing.enabled() else 64
 SIMILARITY_THRESHOLD = 0.35
 EMBEDDING_CALL_TIMEOUT_SECONDS = 3.0
 EMBEDDING_FAILURE_COOLDOWN_SECONDS = 60.0
@@ -113,6 +114,8 @@ def _embed_query_sync(text: str) -> np.ndarray | None:
     if not _embedding_available():
         return None
     try:
+        if EMBEDDING_MODEL_NAME == routing.BGE:
+            return np.asarray(routing.embeddings([text])[0], dtype=np.float32)
         result = gemini_client.models.embed_content(
             model=EMBEDDING_MODEL_NAME,
             contents=text,
@@ -136,6 +139,8 @@ def get_embedding(text: str):
     if not _embedding_available():
         return None
     try:
+        if EMBEDDING_MODEL_NAME == routing.BGE:
+            return _cache_put(text, routing.embeddings([text])[0])
         result = gemini_client.models.embed_content(
             model=EMBEDDING_MODEL_NAME,
             contents=text,
@@ -157,6 +162,8 @@ def _embed_documents_sync(messages: list[str]) -> list[np.ndarray | None]:
     if not messages or not _embedding_available():
         return [None] * len(messages)
     try:
+        if EMBEDDING_MODEL_NAME == routing.BGE:
+            return [np.asarray(vector, dtype=np.float32) for vector in routing.embeddings(messages)]
         result = gemini_client.models.embed_content(
             model=EMBEDDING_MODEL_NAME,
             contents=messages,
@@ -203,9 +210,20 @@ async def _run_embedding_call(func, *args):
         return None
 
 
+def _keywords(query, messages, limit):
+    import re
+    if EMBEDDING_MODEL_NAME != routing.BGE:
+        return []
+    def words(value):
+        return set(re.findall(r"\w{3,}", str(value).casefold()))
+    terms = words(query)
+    matches = [(len(terms & words(item)), item) for item in messages]
+    return [item for score, item in sorted(matches, key=lambda pair: -pair[0]) if score][:limit]
+
+
 async def find_relevant_context(query_text: str, candidate_messages: list, top_k: int = 3):
     """Search the full bounded recent+historical participant sample."""
-    if not candidate_messages or not query_text or top_k <= 0 or not _embedding_available():
+    if not candidate_messages or not query_text or top_k <= 0:
         return []
 
     total_started = time.perf_counter()
@@ -219,6 +237,8 @@ async def find_relevant_context(query_text: str, candidate_messages: list, top_k
     if not search_pool:
         return []
 
+    if not _embedding_available():
+        return _keywords(query_text, search_pool, top_k)
     query_started = time.perf_counter()
     query_embedding = None
     if _reserve_embedding_budget(1):
@@ -232,7 +252,7 @@ async def find_relevant_context(query_text: str, candidate_messages: list, top_k
             query_elapsed,
             time.perf_counter() - total_started,
         )
-        return []
+        return _keywords(query_text, search_pool, top_k)
 
     embeddings: dict[str, np.ndarray] = {}
     misses: list[str] = []
@@ -268,6 +288,8 @@ async def find_relevant_context(query_text: str, candidate_messages: list, top_k
             break
     documents_elapsed = time.perf_counter() - documents_started
 
+    if not embeddings:
+        return _keywords(query_text, search_pool, top_k)
     scored_messages = [
         (cosine_similarity(query_embedding, embeddings.get(message)), message)
         for message in search_pool

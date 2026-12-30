@@ -136,6 +136,11 @@ async def synthesize_two_voice_radio(script: str) -> speech.SpeechAudio | None:
     if not turns or not any(turn.speaker == "expert" for turn in turns):
         return None
 
+    from infrastructure.ai.routing import enabled
+    if enabled():
+        from services.russian_speech import synthesize
+        return await synthesize([(turn.text, int(turn.speaker == "expert")) for turn in turns])
+
     host_voice, expert_voice = random.sample(speech.AVAILABLE_GEMINI_VOICES, 2)
     speech_config = {
         "language_code": "ru-RU",
@@ -166,6 +171,10 @@ async def synthesize_two_voice_radio(script: str) -> speech.SpeechAudio | None:
 async def synthesize_single_voice_radio(script: str) -> speech.SpeechAudio:
     """Single-voice fallback using the same bounded pooled Gemini chunks."""
     text = strip_speaker_labels(script)
+    from infrastructure.ai.routing import enabled
+    if enabled() and text.strip():
+        from services.russian_speech import synthesize
+        return await synthesize([(text, 0)])
     chunks = speech.split_text_for_tts(text, RADIO_TTS_CHUNK_CHARS)
     if not chunks:
         raise speech.SpeechSynthesisError("Cannot synthesize empty radio script")

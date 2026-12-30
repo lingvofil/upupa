@@ -37,6 +37,11 @@ CREATE TABLE IF NOT EXISTS chronicle_candidates (
 CREATE INDEX IF NOT EXISTS idx_chronicle_candidates_due
     ON chronicle_candidates(status, due_at);
 
+CREATE TABLE IF NOT EXISTS chronicle_ai_attempts (
+    candidate_id INTEGER PRIMARY KEY,
+    failures INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS chronicle_user_reactions (
     chat_id INTEGER NOT NULL,
     message_id INTEGER NOT NULL,

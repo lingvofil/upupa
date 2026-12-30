@@ -164,6 +164,9 @@ async def generate_name_profile(name: str, chat_id: int) -> str | None:
         active_model = "gemini"
 
     def sync_generate() -> str:
+        from infrastructure.ai import routing
+        if routing.enabled():
+            return routing.generate(prompt, feature="profile", chat_id=chat_id)
         if active_model == "gigachat":
             response = gigachat_model.generate_content(prompt, chat_id=chat_id)
             return response.text.strip()
