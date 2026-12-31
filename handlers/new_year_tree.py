@@ -12,7 +12,7 @@ from infrastructure.ai.execution import ai_feature
 
 router = Router(name="new_year_tree")
 _SHOW_TREE = re.compile(r"[её]лка", re.IGNORECASE)
-_ADD_ORNAMENT = re.compile(r"повесить на [её]лку(?: (.+))?", re.IGNORECASE)
+_ADD_ORNAMENT = re.compile(r"(?:повесить|повешать) на [её]лку(?: (.+))?", re.IGNORECASE)
 
 
 def _tree_command(message: Message) -> bool | dict[str, str | None]:
