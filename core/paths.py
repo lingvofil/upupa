@@ -28,6 +28,7 @@ DND_STATE_PATH = DATA_DIR / "dnd_sessions.json"
 CROCODILE_STATE_PATH = DATA_DIR / "crocodile_sessions.json"
 CROCODILE_ARTIST_SCORES_PATH = DATA_DIR / "crocodile_artist_scores.json"
 BIRTHDAYS_PATH = DATA_DIR / "birthdays.json"
+NEW_YEAR_TREES_PATH = DATA_DIR / "new_year_trees.json"
 
 GROUP_BANS_PATH = DATA_DIR / "group_bans.json"
 

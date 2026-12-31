@@ -37,6 +37,7 @@ config_private.py
 bot_log.txt
 
 # Runtime-generated state
+new_year_trees.json
 pun_history.json
 channel_posts.json
 channel_schedule.json
