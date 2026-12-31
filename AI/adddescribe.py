@@ -240,7 +240,8 @@ async def process_image(image_bytes: bytes, chat_id: int) -> str:
             )
         elif active_model == "gigachat":
             logging.info("Используем GigaChat для генерации текста")
-            response = await asyncio.to_thread(gigachat_model.analyze_image, image_bytes, SPECIAL_PROMPT, 160)
+            from infrastructure.ai.media_routes import GIGACHAT_CAPTION
+            response = await asyncio.to_thread(gigachat_model.analyze_image, image_bytes, GIGACHAT_CAPTION, 160)
             generated_text = response.text
         else:  # gemini
             logging.info("Используем Gemini для генерации текста")

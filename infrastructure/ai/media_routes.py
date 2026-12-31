@@ -159,6 +159,14 @@ def _cloud_vision(data, prompt, max_tokens):
     )
 
 
+# The generic caption instruction triggers a refusal from both vision models.
+GIGACHAT_CAPTION = (
+    "Придумай одну короткую ироничную подпись к этой картинке на русском языке. "
+    "Обыграй видимую деталь, без оскорблений. Не больше пяти слов. "
+    "Верни только подпись без кавычек."
+)
+
+
 def analyze(data, mime, prompt, *, caption=False):
     mime = mime.lower().split(";")[0]
     if mime.startswith("audio/"):
@@ -226,5 +234,7 @@ def analyze(data, mime, prompt, *, caption=False):
     return budget.call(
         "gigachat/vision",
         "vision",
-        lambda: clients.gigachat_model.analyze_image(data, prompt, limit),
+        lambda: clients.gigachat_model.analyze_image(
+            data, GIGACHAT_CAPTION if caption else prompt, limit
+        ),
     ).text
