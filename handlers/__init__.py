@@ -5,7 +5,7 @@ aiogram матчит сообщение по роутерам последова
 from handlers import (
     crocodile_guesses, basic, sms, world_visit_media, world_visit_lifecycle,
     world_interactions, world_expansion, world_symbols, world_hub, stats_lexicon,
-    media_search, games, media_tools, ai_modes, ai_profiles, ai_vision, ai_generation,
+    media_search, games, media_tools, ai_modes, ai_profiles, ai_vision, ai_generation, new_year_tree,
     birthdays, court, ai_summary, ai_prompts, video, channel, chronicle_reactions, chronicle,
     social_graph, social_navigation, radio, song, lab, guru_salon, dialog,
 )
@@ -15,6 +15,7 @@ ROUTERS = [
     # Фильтры этого роутера матчят только фактическое угадывание, поэтому
     # обычные команды вне игры продолжают обрабатываться как раньше.
     crocodile_guesses.router,
+    new_year_tree.router,
     basic.router,
     sms.router,
     # Мир Упупы: у каждой команды и каждого callback-префикса ровно один роутер.
