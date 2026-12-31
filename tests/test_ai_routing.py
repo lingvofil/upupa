@@ -225,3 +225,37 @@ def test_status_is_admin_only(monkeypatch):
     msg.from_user.id = 111
     asyncio.run(ai_status(msg))
     msg.reply.assert_awaited_once()
+
+
+def test_gigachat_reserve(monkeypatch):
+    monkeypatch.setattr(routing.settings, "GIGACHAT_API_KEY", "fake")
+    giga = Mock()
+    monkeypatch.setattr(clients, "gigachat_model", giga)
+    giga.generate_content.return_value = SimpleNamespace(text="ok", _upupa_usage={"total_tokens": 8})
+    giga.analyze_image.return_value = SimpleNamespace(text="caption")
+    for model in (routing.LARGE, routing.ROUTER, routing.CLOUD, "groq/qwen", "cf/vision"):
+        budget.pause(model, RuntimeError("429"))
+    assert routing.generate("hello", max_tokens=123, with_provider=True) == ("ok", "gigachat")
+    assert giga.generate_content.call_args.kwargs["max_tokens"] == 123
+    assert "токенов 8" in budget.report()
+    assert routing.route("chat", "gigachat").count("gigachat") == 1
+    assert "gigachat" not in routing.route("chronicle")
+    photo = io.BytesIO()
+    Image.new("RGB", (40, 40)).save(photo, "PNG")
+    clients.groq_ai.analyze_image.side_effect = RuntimeError("429")
+    assert media_routes.analyze(photo.getvalue(), "image/png", "test", caption=True) == "caption"
+    assert giga.analyze_image.call_args.args[-1] == 160
+
+
+def test_cloudflare_daily_pause_shared():
+    import requests
+    response = requests.Response()
+    response.status_code = 429
+    response._content = b'{"errors":[{"code":4006}]}'
+    budget.pause("cf/vision", requests.HTTPError(response=response))
+    assert not budget.chronicle_available()
+    with pytest.raises(budget.Deferred):
+        routing.generate("test", feature="chronicle")
+    with pytest.raises(budget.Deferred):
+        budget.call("cf/search", "memory", lambda: "unexpected")
+    assert budget.call("openrouter", "chat", lambda: "ok") == "ok"

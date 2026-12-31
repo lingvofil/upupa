@@ -6,7 +6,8 @@ Dialogue helpers come from focused ``AI.dialog`` modules; the legacy
 for compatibility but production composes the reaction flow explicitly here.
 """
 
-from collections import deque
+from collections import OrderedDict, deque
+import time
 from functools import partial
 import logging
 
@@ -19,7 +20,7 @@ import AI.dream_book as dream_book
 import AI.random_reactions as random_reactions
 import AI.situational_summary as situational_summary
 from AI.dialog.delivery import send_dialog_response
-from AI.dialog.generation import handle_bot_conversation
+from AI.dialog.generation import ModelFailureReply, handle_bot_conversation
 from AI.dialog.participant_imitation import record_participant_message
 from AI.dialog.serious_mode import handle_serious_mode_reply
 from AI.dialog.settings import update_chat_settings
@@ -185,6 +186,21 @@ async def process_random_reactions_once(message: Message) -> bool:
     return False
 
 
+_bot_turns = OrderedDict()
+
+
+def _allow_bot_turn(chat_id, sender_id):
+    """Break reply loops until the other bot has been silent for a minute."""
+    now = time.monotonic()
+    key = (chat_id, sender_id)
+    last, count = _bot_turns.pop(key, (now, 0))
+    count = 1 if now - last >= 60 else count + 1
+    _bot_turns[key] = (now, count)
+    if len(_bot_turns) > 1024:
+        _bot_turns.popitem(last=False)
+    return count <= 5
+
+
 async def process_general_dialog_message(message: Message) -> None:
     """Handle serious/direct dialogue without launching reactions again."""
     chat_id = str(message.chat.id)
@@ -238,6 +254,8 @@ async def process_general_dialog_message(message: Message) -> None:
     if should_reply and current_settings.get("dialog_enabled", True):
         if sender.is_bot and (sender.id == bot.id or not telegram_message_text(message)):
             return
+        if is_bot_message and not _allow_bot_turn(chat_id, sender.id):
+            return
         user_first_name = sender.first_name or "Пользователь"
         await bot.send_chat_action(chat_id=chat_id, action="typing")
         # Existing command/active game routers and serious replies retain priority.
@@ -250,6 +268,8 @@ async def process_general_dialog_message(message: Message) -> None:
             response = await handle_bot_conversation(message, user_first_name, agent_context=agent.context)
         else:
             response = await handle_bot_conversation(message, user_first_name)
+        if is_bot_message and isinstance(response, ModelFailureReply):
+            return
         await send_dialog_response(
             message,
             response,

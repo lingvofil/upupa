@@ -3,9 +3,7 @@ import hashlib
 import logging
 import random
 import re
-import textwrap
 from collections import deque
-from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -13,7 +11,8 @@ import httpx
 from aiogram import types
 from aiogram.types import BufferedInputFile, Message
 from googleapiclient.discovery import build
-from PIL import Image, ImageDraw, ImageFont
+from PIL import UnidentifiedImageError
+from services.image_caption import CaptionTooLong, overlay_text_on_image
 
 from core.loader import bot
 from core.settings import GOOGLE_API_KEY, SEARCH_ENGINE_ID, giphy_api_key
@@ -338,8 +337,12 @@ async def handle_add_text_command(message: types.Message):
             filename="modified_image.jpg",
         )
         await message.reply_photo(photo_file)
+    except CaptionTooLong:
+        await message.reply("Подпись не помещается на картинку. Сократи текст и попробуй снова.")
+    except UnidentifiedImageError:
+        await message.reply("Не удалось открыть изображение. Пришли фото или файл JPEG, PNG или WebP.")
     except Exception as e:
-        logging.error(f"Ошибка в handle_add_text_command: {e}", exc_info=True)
+        logging.error("Ошибка в handle_add_text_command: %s", type(e).__name__, exc_info=True)
         await message.reply("Произошла непредвиденная ошибка при обработке изображения.")
 
 
@@ -433,7 +436,7 @@ async def process_image(image_bytes: bytes) -> str:
         from infrastructure.ai import routing
         if routing.enabled():
             from infrastructure.ai.media_routes import analyze
-            return await asyncio.to_thread(analyze, image_bytes, "image/jpeg", SPECIAL_PROMPT)
+            return await asyncio.to_thread(analyze, image_bytes, "image/jpeg", SPECIAL_PROMPT, caption=True)
         response = await asyncio.to_thread(
             model.generate_content,
             [
@@ -445,47 +448,3 @@ async def process_image(image_bytes: bytes) -> str:
     except Exception as e:
         logging.error(f"Ошибка обработки изображения: {e}", exc_info=True)
         raise RuntimeError(f"Ошибка генерации текста: {e}") from e
-
-
-def get_text_size(font, text):
-    bbox = font.getbbox(text)
-    return bbox[2] - bbox[0], bbox[3] - bbox[1]
-
-
-def overlay_text_on_image(image_bytes: bytes, text: str) -> bytes:
-    """Накладывает текст и возвращает JPEG в памяти, без общего temp-файла."""
-    image = Image.open(BytesIO(image_bytes)).convert("RGB")
-    draw = ImageDraw.Draw(image)
-    font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-
-    try:
-        font = ImageFont.truetype(font_path, 48)
-    except IOError:
-        font = ImageFont.load_default()
-
-    max_width = image.width - 20
-    avg_char_width = 25
-    max_chars_per_line = max(1, int(max_width // avg_char_width))
-    lines = textwrap.wrap(text, width=max_chars_per_line)
-
-    line_height = 50
-    text_block_height = line_height * len(lines)
-    margin_bottom = 60
-    y = image.height - text_block_height - margin_bottom
-
-    rectangle = Image.new(
-        "RGBA",
-        (image.width, text_block_height + 40),
-        (0, 0, 0, 128),
-    )
-    image.paste(rectangle, (0, y - 5), rectangle)
-
-    for line in lines:
-        text_width, _ = get_text_size(font, line)
-        x = (image.width - text_width) / 2
-        draw.text((x, y), line, font=font, fill="white")
-        y += line_height + 10
-
-    output = BytesIO()
-    image.save(output, format="JPEG")
-    return output.getvalue()

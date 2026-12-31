@@ -108,3 +108,22 @@ def test_non_text_prompt_is_rejected_before_network():
         assert "text prompts only" in str(exc)
     else:
         raise AssertionError("Expected TypeError for non-text prompt")
+
+
+def test_giga_upload_once_cleanup_even_if_both_fail(monkeypatch):
+    from unittest.mock import MagicMock
+    import pytest
+    factory = MagicMock()
+    monkeypatch.setattr(gc, "GigaChat", factory)
+    client = factory.return_value.__enter__.return_value
+    client.upload_file.return_value.id_ = "image-id"
+    wrapper = gc.GigaChatConversationWrapper("fake", [], [])
+    client.chat.side_effect = [_response("pro", ""), _response("max", "caption")]
+    assert wrapper.analyze_image(b"jpg", "caption", 160).text == "caption"
+    assert [c.args[0].model for c in client.chat.call_args_list] == ["GigaChat-2-Pro", "GigaChat-2-Max"]
+    client.upload_file.assert_called_once()
+    client.delete_file.assert_called_once_with("image-id")
+    client.chat.side_effect = RuntimeError("offline")
+    with pytest.raises(RuntimeError):
+        wrapper.analyze_image(b"jpg", "caption", 160)
+    assert client.delete_file.call_count == 2

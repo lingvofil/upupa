@@ -9,6 +9,7 @@ import re
 
 from AI.summarize import _generate_with_active_model
 from features.chronicle.models import ChronicleCandidate, ChronicleEvent, ChronicleEventDraft
+from infrastructure.ai import budget
 from infrastructure.ai.execution import ai_feature
 
 
@@ -149,6 +150,8 @@ async def classify_candidate(candidate: ChronicleCandidate, context: list[dict])
     try:
         raw = await _generate_with_active_model(build_prompt(candidate, context), str(candidate.chat_id), feature="chronicle")
         data = _json_object(raw or "")
+    except budget.Deferred:
+        return ChronicleDecision(False, None, "ai_deferred")
     except Exception as exc:
         logging.warning("[chronicle] AI classification failed candidate=%s chat=%s: %s", candidate.id, candidate.chat_id, exc)
         return ChronicleDecision(False, None, "ai_error")

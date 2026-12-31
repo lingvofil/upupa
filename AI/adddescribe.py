@@ -1,11 +1,10 @@
 #adddescribe.py
 
 import logging
-import textwrap
 import random
 import asyncio
-from io import BytesIO
-from PIL import Image, ImageDraw, ImageFont
+from PIL import UnidentifiedImageError
+from services.image_caption import CaptionTooLong, overlay_text_on_image
 from aiogram import types
 from aiogram.types import BufferedInputFile
 
@@ -50,11 +49,18 @@ async def handle_add_text_command(message: types.Message):
         
         # Если есть пользовательский текст, используем его, иначе генерируем
         if user_text:
-            logging.info(f"Используем пользовательский текст: {user_text}")
+            logging.info("[add_text] custom caption")
             generated_text = user_text
         else:
             logging.info("Генерируем текст через AI")
-            generated_text = await process_image(image_bytes, message.chat.id)
+            try:
+                generated_text = await process_image(image_bytes, message.chat.id)
+            except UnidentifiedImageError:
+                raise
+            except Exception as exc:
+                logging.warning("[add_text] vision failed: %s", type(exc).__name__)
+                await message.reply("Не смог придумать подпись. Напиши «добавь» и свой текст в ответ на фото.")
+                return
 
         modified_image = await asyncio.to_thread(
             overlay_text_on_image,
@@ -63,9 +69,14 @@ async def handle_add_text_command(message: types.Message):
         )
         photo_file = BufferedInputFile(modified_image, filename="modified_image.jpg")
         await message.reply_photo(photo_file)
+        logging.info("[add_text] sent mode=%s", "custom" if user_text else "vision")
 
+    except CaptionTooLong:
+        await message.reply("Подпись не помещается на картинку. Сократи текст и попробуй снова.")
+    except UnidentifiedImageError:
+        await message.reply("Не удалось открыть изображение. Пришли фото или файл JPEG, PNG или WebP.")
     except Exception as e:
-        logging.error(f"Ошибка в handle_add_text_command: {e}", exc_info=True)
+        logging.error("Ошибка в handle_add_text_command: %s", type(e).__name__, exc_info=True)
         await message.reply("Произошла непредвиденная ошибка при обработке изображения.")
 
 def extract_user_text(message: types.Message) -> str | None:
@@ -154,10 +165,7 @@ async def generate_image_description(image_data: bytes, chat_id: int) -> tuple[b
             )
         elif active_model == "gigachat":
             logging.info("Используем GigaChat для описания изображения")
-            response = await asyncio.to_thread(lambda: gigachat_model.generate_content([
-                PROMPT_DESCRIBE,
-                {"mime_type": "image/jpeg", "data": image_data}
-            ], chat_id=chat_id))
+            response = await asyncio.to_thread(gigachat_model.analyze_image, image_data, PROMPT_DESCRIBE, 384)
             description = response.text
         else:  # gemini
             logging.info("Используем Gemini для описания изображения")
@@ -200,6 +208,8 @@ async def extract_image_info(message: types.Message) -> str | None:
 # ОБЩИЕ ФУНКЦИИ (используются и для "добавь" и для "опиши")
 # =============================================================================
 async def get_photo_from_message(message: types.Message):
+    if message.document and (message.document.mime_type or "").startswith("image/"):
+        return message.document
     if message.photo:
         return message.photo[-1]
     elif message.reply_to_message and (message.reply_to_message.photo or message.reply_to_message.document):
@@ -222,7 +232,7 @@ async def process_image(image_bytes: bytes, chat_id: int) -> str:
         from infrastructure.ai import routing
         if routing.enabled():
             from infrastructure.ai.media_routes import analyze
-            return await asyncio.to_thread(analyze, image_bytes, "image/jpeg", SPECIAL_PROMPT)
+            return await asyncio.to_thread(analyze, image_bytes, "image/jpeg", SPECIAL_PROMPT, caption=True)
         if active_model == "groq":
             logging.info("Используем Groq Qwen для генерации текста")
             generated_text = await asyncio.to_thread(
@@ -230,10 +240,7 @@ async def process_image(image_bytes: bytes, chat_id: int) -> str:
             )
         elif active_model == "gigachat":
             logging.info("Используем GigaChat для генерации текста")
-            response = await asyncio.to_thread(lambda: gigachat_model.generate_content([
-                SPECIAL_PROMPT,
-                {"mime_type": "image/jpeg", "data": image_bytes}
-            ], chat_id=chat_id))
+            response = await asyncio.to_thread(gigachat_model.analyze_image, image_bytes, SPECIAL_PROMPT, 160)
             generated_text = response.text
         else:  # gemini
             logging.info("Используем Gemini для генерации текста")
@@ -247,39 +254,5 @@ async def process_image(image_bytes: bytes, chat_id: int) -> str:
         return generated_text
         
     except Exception as e:
-        logging.error(f"Ошибка обработки изображения: {str(e)}", exc_info=True)
-        raise RuntimeError(f"Ошибка генерации текста: {str(e)}") from e
-
-def get_text_size(font, text):
-    bbox = font.getbbox(text)
-    width = bbox[2] - bbox[0]
-    height = bbox[3] - bbox[1]
-    return width, height
-
-def overlay_text_on_image(image_bytes: bytes, text: str) -> bytes:
-    """Накладывает текст и возвращает JPEG в памяти без общего temp-файла."""
-    image = Image.open(BytesIO(image_bytes)).convert("RGB")
-    draw = ImageDraw.Draw(image)
-    font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-    font_size = 48
-    font = ImageFont.truetype(font_path, font_size)
-    max_width = image.width - 20
-    sample_chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюя"
-    total_width = sum(get_text_size(font, char)[0] for char in sample_chars)
-    avg_char_width = total_width / len(sample_chars)
-    max_chars_per_line = int(max_width // avg_char_width)
-    lines = textwrap.wrap(text, width=max_chars_per_line)
-    _, line_height = get_text_size(font, "A")
-    text_block_height = line_height * len(lines)
-    margin_bottom = 60
-    y = image.height - text_block_height - margin_bottom
-    rectangle = Image.new('RGBA', (image.width, text_block_height + 40), (0, 0, 0, 128))
-    image.paste(rectangle, (0, y - 5), rectangle)
-    for line in lines:
-        text_width, _ = get_text_size(font, line)
-        x = (image.width - text_width) / 2
-        draw.text((x, y), line, font=font, fill="white")
-        y += line_height + 10
-    output = BytesIO()
-    image.save(output, format="JPEG")
-    return output.getvalue()
+        logging.error("Ошибка обработки изображения: %s", type(e).__name__)
+        raise

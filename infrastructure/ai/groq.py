@@ -40,7 +40,7 @@ class GroqWrapper:
         img.save(buffer, format="JPEG", quality=85)
         return base64.b64encode(buffer.getvalue()).decode("utf-8")
 
-    def analyze_image(self, image_bytes: bytes, prompt: str) -> str:
+    def analyze_image(self, image_bytes: bytes, prompt: str, *, max_tokens: int = 384) -> str:
         if not self.client:
             return "Ключ Groq не настроен"
 
@@ -63,7 +63,8 @@ class GroqWrapper:
                     }
                 ],
                 temperature=0.7,
-                max_tokens=1024,
+                max_tokens=max_tokens,
+                **({"reasoning_effort": "none"} if self.vision_model.startswith("qwen/") else {}),
             )
             return TokenTrackedText(
                 completion.choices[0].message.content or "",

@@ -280,10 +280,13 @@ async def finalize_candidate(candidate: ChronicleCandidate) -> str | None:
             return None
     context = await asyncio.to_thread(_load_context, candidate)
     _augment_people(candidate, context)
+    decision = await classify_candidate(candidate, context)
+    if decision.reason == "ai_deferred":
+        await asyncio.to_thread(candidate_store.defer_candidate, candidate.id, now + timedelta(minutes=15))
+        return None
     candidate_store.metric("chronicle_ai_requests_total")
     if is_backfill:
         await asyncio.to_thread(backfill_store.update, candidate.chat_id, ai_requests_delta=1)
-    decision = await classify_candidate(candidate, context)
     if decision.reason == "ai_error":
         await _reschedule_after_ai_error(candidate)
         return None

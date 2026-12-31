@@ -61,11 +61,15 @@ _participant_length_target: contextvars.ContextVar[tuple[int, int] | None] = con
 )
 
 
+class ModelFailureReply(str):
+    """Distinguish local errors from genuine model responses."""
+
+
 def get_error_reply_text() -> str:
     """Return the legacy random error reply."""
     if random.random() < 0.5:
-        return "ошибка блят"
-    return "Произошла ошибка при обработке."
+        return ModelFailureReply("ошибка блят")
+    return ModelFailureReply("Произошла ошибка при обработке.")
 
 
 @ai_feature("прочее: простой AI-ответ", only_if_unset=True)
@@ -80,7 +84,8 @@ async def generate_simple_response(
     try:
         update_chat_settings(chat_id)
         current_settings = chat_settings.get(chat_id, {})
-        active_model = current_settings.get("active_model", "gemini")
+        from infrastructure.ai import routing
+        active_model = current_settings.get("active_model", "groq" if routing.enabled() else "gemini")
 
         if force_gemini or active_model == "history":
             active_model = "gemini"
@@ -89,7 +94,6 @@ async def generate_simple_response(
         logging.info("generate_simple_response: промпт = %s...", prompt[:200])
 
         def sync_model_call():
-            from infrastructure.ai import routing
             if routing.enabled():
                 return routing.generate(prompt, feature="chat" if force_gemini else "short",
                                         preferred="groq" if force_gemini else active_model,
@@ -363,7 +367,8 @@ async def generate_response(
     try:
         update_chat_settings(chat_id)
         current_settings = chat_settings.get(chat_id, {})
-        active_model = current_settings.get("active_model", "gemini")
+        from infrastructure.ai import routing
+        active_model = current_settings.get("active_model", "groq" if routing.enabled() else "gemini")
         if force_gemini:
             active_model = "gemini"
 
@@ -383,7 +388,6 @@ async def generate_response(
             }
 
         def sync_model_call(prompt_text: str):
-            from infrastructure.ai import routing
             if routing.enabled():
                 return routing.generate(prompt_text, feature="chat",
                                         preferred="groq" if force_gemini else active_model,

@@ -162,7 +162,8 @@ async def generate_pun_with_image(message: types.Message):
     
 @router.message(
     lambda message: (
-        (message.photo and message.caption and "добавь" in message.caption.lower()) or 
+        ((message.photo or (message.document and (message.document.mime_type or "").startswith("image/")))
+         and message.caption and "добавь" in message.caption.lower()) or
         (message.text and "добавь" in message.text.lower() and message.reply_to_message and (message.reply_to_message.photo or message.reply_to_message.document))
     ) and message.from_user.id not in BLOCKED_USERS
 )
