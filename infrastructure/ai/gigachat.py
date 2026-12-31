@@ -32,6 +32,8 @@ def _answer(response):
         "length",
         "content_filter",
     ):
+        logging.warning("GigaChat incomplete finish=%s empty=%s",
+                        getattr(choice, "finish_reason", None), not content)
         raise ValueError("Incomplete GigaChat answer")
     return GigaChatResponse(
         content,
