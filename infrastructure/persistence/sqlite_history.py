@@ -314,6 +314,17 @@ class SQLiteHistoryRepository:
                 if visitor(dict(row)) is False:
                     break
 
+    def yearly_messages(self, chat_id, start, end):
+        """One ordered snapshot, streamed without a random sort or participant scan."""
+        self.synchronize()
+        with closing(self._connect()) as conn:
+            yield from conn.execute(
+                """SELECT timestamp, user_id, full_name, username, text
+                   FROM history_messages WHERE chat_id=? AND timestamp>=? AND timestamp<?
+                   ORDER BY timestamp, id""",
+                (str(chat_id), start.isoformat(), end.isoformat()),
+            )
+
     def select(self, chat_id, *, limit=None, sample_size=None, recent_size=0, **filters):
         self.synchronize()
         where, args = self._where(chat_id, **filters)
