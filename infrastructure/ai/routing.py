@@ -106,9 +106,18 @@ def embeddings(texts):
 
 
 def route(feature, preferred=None):
-    if feature in BACKGROUND or feature in ("game", "radio"):
-        return ROUTES[feature]
     order = ROUTES[feature]
+    if settings.GIGACHAT_API_KEY and feature in (
+        "chat",
+        "profile",
+        "short",
+        "voice",
+        "radio",
+        "summary",
+    ):
+        order += ("gigachat",)
+    if feature in BACKGROUND or feature in ("game", "radio"):
+        return order
     if preferred in ("gigachat", "siliconflow", "gemini", ROUTER):
         return tuple(dict.fromkeys((preferred, *order)))
     return order
@@ -158,6 +167,8 @@ def generate(
         for name in route(feature, preferred):
             try:
                 if name in (LARGE, SMALL):
+                    if len(prompt) // 2 + max_tokens > 8000:
+                        continue
                     pool = (
                         "game"
                         if feature == "game"
@@ -212,10 +223,19 @@ def generate(
                         feature,
                         lambda: clients.siliconflow_ai.generate_text(prompt, **options),
                     )
+                elif name == "gigachat":
+                    text = budget.call(
+                        name,
+                        feature,
+                        lambda: clients.gigachat_model.generate_content(
+                            prompt,
+                            chat_id=int(chat_id) if chat_id else None,
+                            max_tokens=max_tokens,
+                            temperature=temperature,
+                        ),
+                    ).text
                 else:
-                    client = (
-                        clients.gigachat_model if name == "gigachat" else clients.model
-                    )
+                    client = clients.model
                     text = budget.call(
                         name,
                         feature,
@@ -224,6 +244,10 @@ def generate(
                         ).text,
                     )
                 return (text, name) if with_provider else text
+            except budget.Deferred:
+                if feature == "chronicle":
+                    raise
+                continue
             except Exception as exc:
                 logging.warning(
                     "AI routing feature=%s model=%s reason=%s",

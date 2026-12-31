@@ -204,6 +204,12 @@ class SQLiteChronicleCandidateStore:
             ).fetchall()
         return [self._candidate(row) for row in rows]
 
+    def defer_candidate(self, candidate_id: int, due: datetime) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute("""UPDATE chronicle_candidates SET due_at=?
+                            WHERE id=? AND status='observing' AND due_at<?""",
+                         (ts(due), candidate_id, ts(due)))
+
     def record_ai_failure(self, candidate_id: int, now: datetime) -> None:
         """Retry twice without updating the real last_activity_at or re-opening saved rows."""
         from datetime import timedelta

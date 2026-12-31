@@ -14,6 +14,10 @@ class Unavailable(RuntimeError):
     pass
 
 
+class Deferred(Unavailable):
+    """No request was made because of a quota or cooldown."""
+
+
 @contextmanager
 def transaction():
     with (
@@ -66,6 +70,15 @@ def cooldown(exc):
 
 def pause(model, exc):
     seconds, reason = cooldown(exc)
+    response = getattr(exc, "response", None)
+    if model.startswith("cf/") and getattr(response, "status_code", None) == 429:
+        try:
+            errors = response.json()["errors"]
+            if any(str(item.get("code")) == "4006" for item in errors):
+                model = "cf/*"
+                seconds, reason = 86405 - time.time() % 86400, "суточный лимит"
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass
     if seconds:
         with transaction() as db:
             db.execute(
@@ -77,9 +90,10 @@ def pause(model, exc):
 
 def check(db, model):
     if db.execute(
-        "SELECT 1 FROM pauses WHERE model=? AND until>?", (model, time.time())
+        "SELECT 1 FROM pauses WHERE model IN (?,?) AND until>?",
+        (model, "cf/*" if model.startswith("cf/") else model, time.time()),
     ).fetchone():
-        raise Unavailable(model)
+        raise Deferred(model)
 
 
 def period(model):
@@ -104,7 +118,7 @@ def call(
             (key[0], scope(model)),
         ).fetchone()
         if (cap and used + reserve > cap) or (calls and count >= calls):
-            raise Unavailable(model)
+            raise Deferred(model)
         if pool in ("chat", "game", "reserve"):
             fraction = {"chat": 0.7, "game": 0.2, "reserve": 0.1}[pool]
             spent, n = db.execute(
@@ -113,7 +127,7 @@ def call(
                 (key[0], model, pool),
             ).fetchone()
             if spent + reserve > cap * fraction or n >= calls * fraction:
-                raise Unavailable(pool)
+                raise Deferred(pool)
         db.execute(
             """INSERT INTO spend VALUES(?,?,?,?,1,?,0,0)
             ON CONFLICT(period,model,feature,pool) DO UPDATE SET calls=calls+1,units=units+excluded.units""",
@@ -126,6 +140,8 @@ def call(
             raise ValueError("empty response")
         if meter:
             actual = meter(result)
+        elif model.startswith("gigachat"):
+            actual = _extract_token_usage(result)["total_tokens"] or 0
         elif reserve and model.startswith("groq/"):
             tokens = _extract_token_usage(result)["total_tokens"]
             actual, estimated = tokens or reserve, int(not tokens)

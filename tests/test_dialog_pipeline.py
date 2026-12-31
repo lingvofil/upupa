@@ -409,3 +409,23 @@ def test_agent_unavailable_reuses_regular_dialogue_once(monkeypatch):
     conversation.assert_awaited_once_with(message, message.from_user.first_name)
     assert replies == ["Обычный ответ"]
     assert not agent_core._active
+
+
+def test_bot_error_stays_silent_and_loop_stops(monkeypatch):
+    from collections import OrderedDict
+    from unittest.mock import AsyncMock
+    from features import dialog_pipeline as pipeline
+    monkeypatch.setattr(pipeline, "_bot_turns", OrderedDict())
+    monkeypatch.setattr(pipeline, "bot", SimpleNamespace(id=999, send_chat_action=AsyncMock()))
+    monkeypatch.setattr(pipeline, "update_chat_settings", lambda _: None)
+    monkeypatch.setitem(pipeline.chat_settings, "77", {"dialog_enabled": True})
+    generate = AsyncMock(return_value=pipeline.ModelFailureReply("error"))
+    monkeypatch.setattr(pipeline, "handle_bot_conversation", generate)
+    deliver = AsyncMock()
+    monkeypatch.setattr(pipeline, "send_dialog_response", deliver)
+    message, _, _ = _message(text="Упупа привет", sender_is_bot=True)
+    message.reply_to_message = SimpleNamespace(from_user=SimpleNamespace(id=999))
+    for _ in range(6):
+        asyncio.run(pipeline.process_general_dialog_message(message))
+    assert generate.await_count == 5
+    deliver.assert_not_called()

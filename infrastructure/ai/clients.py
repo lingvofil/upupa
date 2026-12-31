@@ -32,7 +32,7 @@ from core.settings import (
 )
 from infrastructure.ai.execution import run_ai_provider_call
 from infrastructure.ai.gemini import ModelFallbackWrapper, create_gemini_client
-from infrastructure.ai.gigachat import GIGACHAT_BASE_URL, GigaChatConversationWrapper
+from infrastructure.ai.gigachat import GIGACHAT_BASE_URL, GigaChatConversationWrapper, gigachat_ssl_context
 from infrastructure.ai.groq import GroqWrapper
 from infrastructure.ai.openai_compatible import OpenAICompatibleWrapper
 
@@ -242,7 +242,8 @@ def _build_legacy_gigachat():
         credentials=_require_credential(GIGACHAT_API_KEY, "GIGACHAT_API_KEY"),
         base_url=GIGACHAT_BASE_URL,
         model="GigaChat-2",
-        verify_ssl_certs=False,
+        ssl_context=gigachat_ssl_context(),
+        max_retries=0,
     )
 
 

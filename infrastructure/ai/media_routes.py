@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import requests
-from PIL import Image
+from PIL import Image, ImageOps
 
 from core import settings
 from infrastructure.ai import budget, clients, routing
@@ -84,11 +84,11 @@ def _frames(data):
         return output.read_bytes()
 
 
-def _vision(data, prompt):
+def _vision(data, prompt, max_tokens=384):
     return budget.call(
         "groq/qwen",
         "vision",
-        lambda: clients.groq_ai.analyze_image(data, prompt),
+        lambda: clients.groq_ai.analyze_image(data, prompt, max_tokens=max_tokens),
         reserve=3000 + len(prompt),
         cap=200000,
         calls=100,
@@ -127,9 +127,7 @@ def transcribe(data, mime="audio/ogg", *, feature="audio"):
             feature,
             lambda: run_ai_media_call_sync(
                 "cloudflare.whisper",
-                lambda: routing.cloud("@cf/openai/whisper", data, binary=True)[
-                    "text"
-                ],
+                lambda: routing.cloud("@cf/openai/whisper", data, binary=True)["text"],
             ),
             reserve=100,
             cap=9000,
@@ -137,7 +135,31 @@ def transcribe(data, mime="audio/ogg", *, feature="audio"):
     return transcript.strip()
 
 
-def analyze(data, mime, prompt):
+def _cloud_vision(data, prompt, max_tokens):
+    # Reserve for the image without charging its entire base64 transport as text.
+    options = routing.cloud_budget(prompt, max_tokens, "vision")
+    options["reserve"] += 85
+    content = [
+        {"type": "text", "text": prompt},
+        {
+            "type": "image_url",
+            "image_url": {
+                "url": "data:image/jpeg;base64,"
+                + base64.b64encode(data).decode("ascii"),
+            },
+        },
+    ]
+    return budget.call(
+        "cf/vision",
+        "vision",
+        lambda: run_ai_media_call_sync(
+            "cloudflare.vision", routing.cloud_text, content, max_tokens, 0.7
+        ),
+        **options,
+    )
+
+
+def analyze(data, mime, prompt, *, caption=False):
     mime = mime.lower().split(";")[0]
     if mime.startswith("audio/"):
         transcript = transcribe(data, mime)
@@ -162,9 +184,10 @@ def analyze(data, mime, prompt):
     if not mime.startswith("image/"):
         raise ValueError("unsupported media type")
     with Image.open(io.BytesIO(data)) as img:
-        img.thumbnail((1280, 1280))
+        edge = 640 if caption else 1280
+        img.thumbnail((edge, edge))
         buf = io.BytesIO()
-        img.convert("RGB").save(buf, "JPEG", quality=90)
+        ImageOps.exif_transpose(img).convert("RGB").save(buf, "JPEG", quality=90)
         data = buf.getvalue()
     if os.getenv("OCR_SPACE_KEY") and any(
         word in prompt.lower()
@@ -179,9 +202,12 @@ def analyze(data, mime, prompt):
             )
         except Exception:
             logging.info("OCR unavailable, trying vision")
+    limit = 160 if caption else 384
     try:
-        return _vision(data, prompt)
-    except Exception:
+        return _vision(data, prompt, limit)
+    except Exception as exc:
+        logging.warning("Vision Groq failed: %s", type(exc).__name__)
+    try:
         return budget.call(
             "openrouter",
             "vision",
@@ -190,3 +216,15 @@ def analyze(data, mime, prompt):
             ),
             calls=50,
         )
+    except Exception as exc:
+        logging.warning("Vision OpenRouter failed: %s", type(exc).__name__)
+    try:
+        return _cloud_vision(data, prompt, limit)
+    except Exception:
+        if not settings.GIGACHAT_API_KEY:
+            raise
+    return budget.call(
+        "gigachat/vision",
+        "vision",
+        lambda: clients.gigachat_model.analyze_image(data, prompt, limit),
+    ).text

@@ -1,6 +1,10 @@
 """GigaChat provider adapters."""
 
 import logging
+import ssl
+import time
+from functools import lru_cache
+from pathlib import Path
 import threading
 from typing import List, Optional
 
@@ -9,6 +13,31 @@ from gigachat.models import Chat, Messages, MessagesRole
 
 
 GIGACHAT_BASE_URL = "https://api.giga.chat/v1"
+
+
+@lru_cache(maxsize=1)
+def gigachat_ssl_context():
+    context = ssl.create_default_context()
+    context.load_verify_locations(
+        cafile=str(Path(__file__).with_name("gigachat_root.pem"))
+    )
+    return context
+
+
+def _answer(response):
+    choice = response.choices[0]
+    content = (choice.message.content or "").strip()
+    if not content or getattr(choice, "finish_reason", None) in (
+        "blacklist",
+        "length",
+        "content_filter",
+    ):
+        raise ValueError("Incomplete GigaChat answer")
+    return GigaChatResponse(
+        content,
+        model_name=getattr(response, "model", None),
+        usage=getattr(response, "usage", None),
+    )
 
 
 class GigaChatResponse:
@@ -23,7 +52,9 @@ class GigaChatResponse:
 class GigaChatConversationWrapper:
     """Text GigaChat client with per-chat fallback and diagnostics."""
 
-    def __init__(self, api_key: str, default_queue: List[str], special_queue: List[str]):
+    def __init__(
+        self, api_key: str, default_queue: List[str], special_queue: List[str]
+    ):
         self.api_key = api_key
         self.default_queue = list(default_queue)
         self.special_queue = list(special_queue)
@@ -76,7 +107,10 @@ class GigaChatConversationWrapper:
         queue = self._get_queue(chat_id)
         max_tokens = kwargs.get("max_tokens", 500)
 
+        deadline = time.monotonic() + 30
         for model_name in queue:
+            if time.monotonic() >= deadline:
+                break
             try:
                 payload = Chat(
                     model=model_name,
@@ -93,12 +127,13 @@ class GigaChatConversationWrapper:
                 with GigaChat(
                     credentials=self.api_key,
                     base_url=GIGACHAT_BASE_URL,
-                    verify_ssl_certs=False,
-                    timeout=120,
+                    ssl_context=gigachat_ssl_context(),
+                    max_retries=0,
+                    timeout=15,
                 ) as giga:
                     response = giga.chat(payload)
 
-                content = response.choices[0].message.content or ""
+                answer = _answer(response)
                 self._remember_success(chat_id, model_name)
                 logging.info(
                     "GigaChat success chat_id=%s requested_model=%s response_model=%s",
@@ -106,27 +141,65 @@ class GigaChatConversationWrapper:
                     model_name,
                     getattr(response, "model", None),
                 )
-                return GigaChatResponse(
-                    content,
-                    model_name=getattr(response, "model", None) or model_name,
-                    usage=getattr(response, "usage", None),
-                )
+                answer._upupa_model_name = answer._upupa_model_name or model_name
+                return answer
             except Exception as exc:
-                logging.error(
-                    "GigaChat error chat_id=%s model=%s: %s",
-                    chat_id,
-                    model_name,
-                    exc,
+                logging.warning(
+                    "GigaChat model=%s reason=%s", model_name, type(exc).__name__
                 )
-                continue
 
         raise RuntimeError("All GigaChat models failed")
+
+    def analyze_image(self, data: bytes, prompt: str, max_tokens: int):
+        with GigaChat(
+            credentials=self.api_key,
+            base_url=GIGACHAT_BASE_URL,
+            ssl_context=gigachat_ssl_context(),
+            max_retries=0,
+            timeout=15,
+        ) as giga:
+            file = giga.upload_file(
+                ("image.jpg", data, "image/jpeg"), purpose="general"
+            )
+            try:
+                for model in ("GigaChat-2-Pro", "GigaChat-2-Max"):
+                    try:
+                        message = Messages(
+                            role=MessagesRole.USER,
+                            content=prompt,
+                            attachments=[file.id_],
+                        )
+                        return _answer(
+                            giga.chat(
+                                Chat(
+                                    model=model,
+                                    messages=[message],
+                                    max_tokens=max_tokens,
+                                )
+                            )
+                        )
+                    except Exception as exc:
+                        logging.warning(
+                            "GigaChat vision model=%s reason=%s",
+                            model,
+                            type(exc).__name__,
+                        )
+                raise RuntimeError("All GigaChat vision models failed")
+            finally:
+                try:
+                    giga.delete_file(file.id_)
+                except Exception as exc:
+                    logging.error(
+                        "GigaChat image deletion failed: %s", type(exc).__name__
+                    )
 
 
 class GigaChatWrapper:
     """Legacy text-only wrapper retained for compatibility."""
 
-    def __init__(self, api_key: str, default_queue: List[str], special_queue: List[str]):
+    def __init__(
+        self, api_key: str, default_queue: List[str], special_queue: List[str]
+    ):
         self.api_key = api_key
         self.default_queue = default_queue
         self.special_queue = special_queue
@@ -153,7 +226,8 @@ class GigaChatWrapper:
             try:
                 with GigaChat(
                     credentials=self.api_key,
-                    verify_ssl_certs=False,
+                    ssl_context=gigachat_ssl_context(),
+                    max_retries=0,
                     temperature=temperature,
                     max_tokens=kwargs.get("max_tokens", 500),
                     model=model_name,
@@ -166,7 +240,7 @@ class GigaChatWrapper:
                         usage=getattr(response, "usage", None),
                     )
             except Exception as exc:
-                logging.error("GigaChat error [%s]: %s", model_name, exc)
+                logging.error("GigaChat error [%s]: %s", model_name, type(exc).__name__)
                 continue
 
         raise RuntimeError("All GigaChat models failed")
