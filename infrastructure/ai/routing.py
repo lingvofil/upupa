@@ -189,7 +189,7 @@ def generate(
                             model_name=model,
                             max_retries=0,
                             request_timeout_seconds=25,
-                            reject_truncated=feature == "game",
+                            reject_truncated=feature in ("game", "summary"),
                             **options,
                         ),
                         pool=pool,
