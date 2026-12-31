@@ -244,7 +244,10 @@ def test_gigachat_reserve(monkeypatch):
     Image.new("RGB", (40, 40)).save(photo, "PNG")
     clients.groq_ai.analyze_image.side_effect = RuntimeError("429")
     assert media_routes.analyze(photo.getvalue(), "image/png", "test", caption=True) == "caption"
-    assert giga.analyze_image.call_args.args[-1] == 160
+    assert giga.analyze_image.call_args.args[1:] == (media_routes.GIGACHAT_CAPTION, 160)
+    assert "без оскорблений" in media_routes.GIGACHAT_CAPTION
+    media_routes.analyze(photo.getvalue(), "image/png", "original description")
+    assert giga.analyze_image.call_args.args[1:] == ("original description", 384)
 
 
 def test_cloudflare_daily_pause_shared():
