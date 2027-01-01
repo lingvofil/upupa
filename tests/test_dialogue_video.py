@@ -14,8 +14,10 @@ from aiogram.types import Message, Update
 import pytest
 
 from features import dialogue_video as feature
+from infrastructure.ai import routing
 from infrastructure.subprocess_runner import run_subprocess
 from services import dialogue_video as renderer
+from services import russian_speech
 
 
 NOW = datetime(2026, 11, 25, 18, tzinfo=timezone.utc)
@@ -240,13 +242,59 @@ def test_elevenlabs_error_uses_local_synthesis_last(monkeypatch, tmp_path):
     lines = [renderer.Line(1, 1, "Лена", "Первая", NOW)]
     gemini = AsyncMock(side_effect=renderer.SpeechSynthesisError("quota"))
     elevenlabs = AsyncMock(side_effect=renderer.ElevenLabsError("quota"))
-    local = AsyncMock(return_value=[])
+    local = AsyncMock(side_effect=renderer.SpeechSynthesisError("eSpeak is unavailable"))
+    monkeypatch.setattr(routing, "enabled", lambda: False)
     monkeypatch.setattr(renderer, "synthesize_pooled_gemini_wav", gemini)
     monkeypatch.setattr(renderer, "_elevenlabs_utterances", elevenlabs)
     monkeypatch.setattr(renderer, "_espeak_utterances", local)
 
     assert asyncio.run(renderer._voice(lines, tmp_path)) is None
     elevenlabs.assert_awaited_once_with(lines)
+    local.assert_awaited_once_with(lines, tmp_path)
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg unavailable")
+def test_russian_voices_reach_the_mp4_without_espeak(monkeypatch, tmp_path):
+    lines = [
+        renderer.Line(1, 1, "Лена", "Первая", NOW),
+        renderer.Line(2, 2, "Илья", "Вторая", NOW),
+        renderer.Line(3, 1, "Лена", "Последняя", NOW),
+    ]
+    samples = array("h", (round(4000 * sin(tau * 230 * i / 22050)) for i in range(22050)))
+    wav = renderer._pcm_to_wav_bytes(samples.tobytes(), sample_rate=22050)
+    russian = AsyncMock(return_value=("piper", [wav] * len(lines)))
+    monkeypatch.setattr(routing, "enabled", lambda: True)
+    monkeypatch.setattr(renderer.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(renderer, "DIALOGUE_BACKGROUND_MUSIC_PATH", tmp_path / "absent")
+    monkeypatch.setattr(renderer, "synthesize_pooled_gemini_wav", AsyncMock(side_effect=TimeoutError))
+    monkeypatch.setattr(renderer, "_elevenlabs_utterances", AsyncMock(side_effect=renderer.ElevenLabsError("blocked")))
+    monkeypatch.setattr(russian_speech, "utterances", russian)
+
+    async def run():
+        video = await renderer.render_dialogue_video(lines, tmp_path)
+        decoded = await run_subprocess(
+            ["ffmpeg", "-v", "error", "-ss", "2.7", "-i", str(video), "-map", "0:a:0",
+             "-t", "0.5", "-f", "s16le", "-"],
+            timeout=10,
+        )
+        assert decoded.ok
+        assert max(array("h", decoded.stdout)) > 2000
+
+    asyncio.run(run())
+    russian.assert_awaited_once_with([("Первая", 0), ("Вторая", 1), ("Последняя", 0)])
+
+
+def test_russian_voice_failure_still_tries_espeak(monkeypatch, tmp_path):
+    lines = [renderer.Line(1, 1, "Лена", "Первая", NOW)]
+    wav = renderer._pcm_to_wav_bytes(b"\x01\x00" * 24000)
+    local = AsyncMock(return_value=[wav])
+    monkeypatch.setattr(routing, "enabled", lambda: True)
+    monkeypatch.setattr(renderer, "synthesize_pooled_gemini_wav", AsyncMock(side_effect=renderer.SpeechSynthesisError))
+    monkeypatch.setattr(renderer, "_elevenlabs_utterances", AsyncMock(side_effect=TimeoutError))
+    monkeypatch.setattr(russian_speech, "utterances", AsyncMock(side_effect=renderer.SpeechSynthesisError))
+    monkeypatch.setattr(renderer, "_espeak_utterances", local)
+
+    assert asyncio.run(renderer._voice(lines, tmp_path)) == [2.12]
     local.assert_awaited_once_with(lines, tmp_path)
 
 
