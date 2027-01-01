@@ -274,18 +274,7 @@ def _draw_frames(lines: list[Line], directory: Path, chat_title: str) -> None:
 async def _espeak_utterances(lines: list[Line], directory: Path) -> list[bytes]:
     executable = shutil.which("espeak-ng") or shutil.which("espeak")
     if executable is None:
-        return []
-    from infrastructure.ai.routing import enabled
-    if enabled():
-        from services.russian_speech import utterances
-        authors = {author: i % 2 for i, author in enumerate(dict.fromkeys(line.author_id for line in lines))}
-        try:
-            async with asyncio.timeout(60):
-                _, wavs = await utterances([(line.text, authors[line.author_id]) for line in lines])
-            return _write_soundtrack(wavs, directory)
-        except (SpeechSynthesisError, TimeoutError, ValueError, OSError, wave.Error) as exc:
-            _logger.warning("Russian dialogue TTS unavailable (%s)", type(exc).__name__)
-            return None
+        raise SpeechSynthesisError("eSpeak is unavailable")
     voices = dict(zip(dict.fromkeys(line.author_id for line in lines), _LOCAL_VOICES))
     wavs = []
     source = directory / "speech.txt"
@@ -346,6 +335,8 @@ async def _elevenlabs_utterances(lines: list[Line]) -> list[bytes]:
 
 
 async def _voice(lines: list[Line], directory: Path) -> list[float] | None:
+    from infrastructure.ai.routing import enabled
+
     voices = dict(zip(dict.fromkeys(line.author_id for line in lines), _GEMINI_VOICES))
     try:
         async with asyncio.timeout(50):
@@ -366,11 +357,24 @@ async def _voice(lines: list[Line], directory: Path) -> list[float] | None:
             wavs = await _elevenlabs_utterances(lines)
         return _write_soundtrack(wavs, directory)
     except (EOFError, OSError, ElevenLabsError, ValueError, wave.Error) as exc:
-        _logger.warning("ElevenLabs dialogue TTS unavailable (%s); trying eSpeak", type(exc).__name__)
+        _logger.warning("ElevenLabs dialogue TTS unavailable (%s); trying fallback voices", type(exc).__name__)
+
+    if enabled():
+        from services.russian_speech import utterances
+
+        authors = {author: index % 2 for index, author in enumerate(dict.fromkeys(line.author_id for line in lines))}
+        try:
+            async with asyncio.timeout(60):
+                provider, wavs = await utterances([(line.text, authors[line.author_id]) for line in lines])
+                durations = _write_soundtrack(wavs, directory)
+            _logger.info("Dialogue TTS completed with %s", provider)
+            return durations
+        except (EOFError, OSError, SpeechSynthesisError, ValueError, wave.Error) as exc:
+            _logger.warning("Russian dialogue TTS unavailable (%s); trying eSpeak", type(exc).__name__)
 
     try:
         wavs = await _espeak_utterances(lines, directory)
-        return _write_soundtrack(wavs, directory) if wavs else None
+        return _write_soundtrack(wavs, directory)
     except (EOFError, OSError, SpeechSynthesisError, ValueError, wave.Error) as exc:
         _logger.warning("Local dialogue TTS unavailable (%s); rendering captions only", type(exc).__name__)
         return None
